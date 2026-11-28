@@ -91,7 +91,7 @@ if [ -n "$grok_client_id" ]; then
     -r iaerp -n >/dev/null
   # Grok Desktop no puede solicitar scopes adicionales. Versiones anteriores
   # de la API ignoran este permiso específico al calcular los permisos efectivos.
-  grok_read_scopes=(grok:tax-summary:read grok:business-analysis:read)
+  grok_read_scopes=(grok:tax-summary:read grok:business-analysis:read grok:regulatory:read)
   for grok_scope in "${grok_read_scopes[@]}"; do
     grok_scope_id=$(ensure_client_scope "$grok_scope")
     "$KCADM" update "clients/$grok_client_id/default-client-scopes/$grok_scope_id" \

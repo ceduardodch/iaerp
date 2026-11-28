@@ -1,0 +1,188 @@
+"""Archivo por empresa, organismo y período."""
+
+import hashlib
+import uuid
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.auth import AuthContext, require_scopes
+from app.db.session import get_session
+from app.models.platform import Tenant
+from app.models.regulatory import RegulatoryDocument
+from app.schemas.regulatory import (
+    Authority,
+    CaseCreate,
+    CaseDetail,
+    CaseRead,
+    DocumentRead,
+    DocumentRole,
+    FilingCreate,
+    FilingRead,
+)
+from app.services import regulatory
+from app.services.tax import evidence
+from app.services.unit_of_work import append_audit, execute_idempotent
+
+router = APIRouter(prefix="/regulatory/cases", tags=["regulatory"])
+Session = Annotated[AsyncSession, Depends(get_session)]
+Reader = Annotated[AuthContext, Depends(require_scopes("tax:read"))]
+Writer = Annotated[AuthContext, Depends(require_scopes("tax:write"))]
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=16, max_length=128)]
+
+
+@router.get("", response_model=list[CaseRead])
+async def list_cases(
+    session: Session,
+    context: Reader,
+    authority: Authority | None = None,
+    year: Annotated[int | None, Query(ge=1900, le=2100)] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[CaseRead]:
+    return await regulatory.list_cases(
+        session, context, authority=authority, year=year, q=q, limit=limit, offset=offset
+    )
+
+
+@router.get("/{case_id}", response_model=CaseDetail)
+async def get_case(case_id: uuid.UUID, session: Session, context: Reader) -> CaseDetail:
+    return await regulatory.get_case(session, context, case_id)
+
+
+@router.post("", response_model=CaseRead, status_code=201)
+async def post_case(
+    data: CaseCreate, session: Session, context: Writer, key: Key
+) -> dict[str, object]:
+    async def create() -> tuple[str, dict[str, object]]:
+        row = await regulatory.create_case(session, context, data)
+        return str(row.id), row.model_dump(mode="json")
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="regulatory.case.create",
+        idempotency_key=key,
+        request_payload=data.model_dump(mode="json"),
+        action="regulatory.case.created",
+        entity_type="regulatory_case",
+        callback=create,
+    )
+
+
+@router.post("/{case_id}/documents", response_model=DocumentRead, status_code=201)
+async def post_document(
+    case_id: uuid.UUID,
+    session: Session,
+    context: Writer,
+    key: Key,
+    role: Annotated[DocumentRole, Form()],
+    file: Annotated[UploadFile | None, File()] = None,
+    evidence_id: Annotated[uuid.UUID | None, Form(alias="evidenceId")] = None,
+) -> dict[str, object]:
+    if (file is None) == (evidence_id is None):
+        raise HTTPException(422, "Selecciona un archivo o una evidencia existente.")
+    content = await file.read(regulatory.MAX_DOCUMENT_SIZE + 1) if file else None
+    filename = file.filename if file else None
+    digest = hashlib.sha256(content).hexdigest() if content is not None else None
+
+    async def attach() -> tuple[str, dict[str, object]]:
+        doc = await regulatory.add_document(
+            session,
+            context,
+            case_id,
+            role,
+            evidence_id=evidence_id,
+            filename=filename,
+            data=content,
+        )
+        return str(doc.id), doc.model_dump(mode="json")
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="regulatory.document.attach",
+        idempotency_key=key,
+        request_payload={
+            "case": str(case_id),
+            "role": role,
+            "sha256": digest,
+            "name": filename,
+            "evidence": str(evidence_id),
+        },
+        action="regulatory.document.attached",
+        entity_type="regulatory_document",
+        callback=attach,
+    )
+
+
+@router.get("/{case_id}/documents/{document_id}/download")
+async def download(
+    case_id: uuid.UUID,
+    document_id: uuid.UUID,
+    session: Session,
+    context: Reader,
+    response: Response,
+) -> dict[str, str]:
+    if session.in_transaction():
+        await session.rollback()
+    async with session.begin():
+        await session.scalar(
+            select(Tenant.id).where(Tenant.id == context.tenant_id).with_for_update()
+        )
+        eid = await session.scalar(
+            select(RegulatoryDocument.evidence_id).where(
+                RegulatoryDocument.tenant_id == context.tenant_id,
+                RegulatoryDocument.case_id == case_id,
+                RegulatoryDocument.id == document_id,
+            )
+        )
+        if eid is None:
+            raise HTTPException(404, "Documento no encontrado.")
+        url = await evidence.download_url(session, context, evidence_id=eid)
+        request_id = str(uuid.uuid4())
+        await append_audit(
+            session,
+            context=context,
+            action="regulatory.document.download_requested",
+            entity_type="regulatory_document",
+            entity_id=str(document_id),
+            correlation_id=request_id,
+            idempotency_key=request_id,
+            details={"case_id": str(case_id)},
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return {"url": url}
+
+
+@router.post("/{case_id}/filings", response_model=FilingRead, status_code=201)
+async def post_filing(
+    case_id: uuid.UUID, data: FilingCreate, session: Session, context: Writer, key: Key
+) -> dict[str, object]:
+    async def register() -> tuple[str, dict[str, object]]:
+        row = await regulatory.register_filing(session, context, case_id, data)
+        return str(row.id), row.model_dump(mode="json")
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="regulatory.filing.register",
+        idempotency_key=key,
+        request_payload={"case": str(case_id), **data.model_dump(mode="json")},
+        action="regulatory.filing.registered",
+        entity_type="regulatory_filing",
+        callback=register,
+    )

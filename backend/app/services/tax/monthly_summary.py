@@ -7,9 +7,12 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext
+from app.models.regulatory import RegulatoryCase, RegulatoryFiling
 from app.models.tax import FiscalDocument, TaxEvidence, TaxPeriod
+from app.schemas.regulatory import DeclaredAmount
 from app.schemas.tax_monthly_summary import (
     ClassifiedPurchases,
+    FiledAmounts,
     RecordedTaxAmounts,
     TaxMonthlySummary,
     TaxSummaryMonth,
@@ -45,6 +48,37 @@ async def read_monthly_summary(
         )
     }
     period_ids = [period.id for period in periods.values()]
+    latest_versions = (
+        select(RegulatoryFiling.case_id, func.max(RegulatoryFiling.version).label("version"))
+        .join(RegulatoryCase, RegulatoryCase.id == RegulatoryFiling.case_id)
+        .where(
+            RegulatoryCase.tenant_id == context.tenant_id,
+            RegulatoryFiling.tenant_id == context.tenant_id,
+            RegulatoryCase.tax_period_id.in_(period_ids),
+        )
+        .group_by(RegulatoryFiling.case_id)
+        .subquery()
+    )
+    filings = await session.execute(
+        select(RegulatoryCase.tax_period_id, RegulatoryFiling)
+        .join(RegulatoryFiling, RegulatoryFiling.case_id == RegulatoryCase.id)
+        .join(latest_versions, latest_versions.c.case_id == RegulatoryCase.id)
+        .where(
+            RegulatoryCase.tenant_id == context.tenant_id,
+            RegulatoryFiling.tenant_id == context.tenant_id,
+            RegulatoryFiling.version == latest_versions.c.version,
+        )
+    )
+    confirmed = {
+        period_id: FiledAmounts(
+            case_id=filing.case_id,
+            version=filing.version,
+            filed_on=filing.filed_on,
+            declaration_document_id=filing.declaration_document_id,
+            fields=[DeclaredAmount.model_validate(field) for field in filing.amounts],
+        )
+        for period_id, filing in filings
+    }
     receipts = set(
         await session.scalars(
             select(TaxEvidence.tax_period_id)
@@ -145,7 +179,7 @@ async def read_monthly_summary(
             TaxSummaryMonth(
                 month=month,
                 iva_period_status=period.status,
-                filing_receipt_on_file=period.id in receipts,
+                filing_receipt_on_file=period.id in receipts or period.id in confirmed,
                 document_count=iva.document_count,
                 preliminary=iva.is_preliminary,
                 requires_external_review=iva.requires_external_review,
@@ -153,7 +187,7 @@ async def read_monthly_summary(
                     month, empty if iva.document_count else None
                 ),
                 recorded=recorded,
-                filed_amounts=None,
+                filed_amounts=confirmed.get(period.id),
             )
         )
 
@@ -195,7 +229,8 @@ async def read_monthly_summary(
             "Los totales suman solo los meses con comprobantes. La falta de documentos "
             "no acredita un mes sin actividad.",
             "El estado de IVA y la existencia de un acuse PDF se informan por separado. "
-            "Los importes presentados en el 104 requieren cotejar el formulario del SRI.",
+            "Los casilleros presentados proceden de la versión vigente vinculada al período. "
+            "Un campo ausente no equivale a un valor cero.",
             "La clasificación refleja el criterio registrado. Para determinar la utilidad contable "
             "y el impuesto a la renta anual se requiere la conciliación de cierre.",
         ],

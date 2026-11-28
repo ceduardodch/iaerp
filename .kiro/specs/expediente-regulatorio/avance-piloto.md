@@ -1,0 +1,14 @@
+# Expedientes regulatorios · piloto local del 28 de noviembre de 2026
+
+La entrada en IAERP es **Operaciones → Expedientes regulatorios** una vez desplegada esta versión. El explorador organiza documentos por empresa, organismo, obligación y período. Admite PDF, consulta privada de respaldos y confirmación por un responsable autorizado. Los expedientes SRI de IVA pueden vincularse a un período mensual existente. El resumen tributario consulta la presentación vigente y conserva las referencias al PDF y la página.
+
+| Trabajo | Resultado verificable |
+| --- | --- |
+| E01 | Kiro entregó la [matriz de cuatro perfiles](matriz-piloto.md). Contabilidad debe validar las obligaciones de cada empresa. |
+| E02–E09 | Codex integró modelo, migración, API, explorador y dos consultas MCP de lectura. Se preservan original y sustitutivas. Una discrepancia de RUC impide confirmar. |
+| QA con Kiro | Cuatro pruebas automatizadas cubren ausencia de presentación, aislamiento entre empresas, cero explícito y sustitución con nuevo respaldo. |
+| Revisión con Cursor Desktop | Propuso tres criterios documentales sobre versión vigente, cero frente a ausencia y aislamiento de documentos. La navegación entre empresas requiere autorización independiente en la empresa de destino. |
+| E10 | 63 pruebas focalizadas pasaron. Quedó pendiente una prueba de concurrencia que requiere PostgreSQL. La compilación del frontend, lint, tipos y validación de contratos pasaron. Los navegadores locales cerraron antes de ejecutar la prueba de interacción. |
+| E11–E12 | Calendario, avisos, extracción asistida e importadores siguen en el [backlog](tasks.md). |
+
+Para publicar todavía se requiere validar la migración y concurrencia en PostgreSQL, ejecutar la navegación en un navegador de CI, cotejar el primer expediente con contabilidad y verificar el acceso delegado desde Grok en el entorno desplegado. La verificación del RUC del piloto requiere un PDF con texto legible. Las pruebas usaron datos sintéticos.

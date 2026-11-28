@@ -1,6 +1,8 @@
 # ruff: noqa: E501 -- public SHA-256 fingerprints carry explicit secret-scan annotations
 
 EXPECTED_TOOL_FINGERPRINTS = {
+    "regulatory.list_cases": "0cfba4a1136b54635a35872b63baec35e7f547ef8a673f71138afefb559e26db",  # pragma: allowlist secret
+    "regulatory.get_case": "9364540f755c14f6b04e929413d1a9f4c99695ba9b35ef5cb8f67d49412df253",  # pragma: allowlist secret
     "context.get": "2e2b3cd3c0ca9ec67657ad8b2953dfd84c31454d1f0645c2216f9a24005a7bf5",  # pragma: allowlist secret
     "erp.read_report": (
         "9b6e9f442d900f841123ca36b41d30344a19c0e267929e09b1249331b9a8fd5f"  # pragma: allowlist secret
@@ -9,7 +11,7 @@ EXPECTED_TOOL_FINGERPRINTS = {
         "7a557c1fd6602406bf776272aeff6382833c8a6e768c82dc14907490ef60dbee"  # pragma: allowlist secret
     ),
     "tax.get_period_summary": (
-        "f5b8b6bd58e33001b42a2ae6ecaf02cb049dda59e4dae2ff2a854a2238175073"  # pragma: allowlist secret
+        "109424ede1ba7e0d429a77b119ff2bd16104f002573648e37f32b4b9e6c940ef"  # pragma: allowlist secret
     ),
     "tax.process_received_reports": (
         "cd1bf0660631bba901893e654253a231b813b85edcb23424c16341fde8c99b47"  # pragma: allowlist secret

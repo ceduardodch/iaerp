@@ -199,3 +199,7 @@ CI completo/Coolify40606289186 verdes, API/web sanas y revisión comprobada.
 completo, fuente intacta, ventas15% y XSD válido. dnspython2.9.0 auditado.
 Avisos del portal comparando12% siguen pendientes; no alterar IVA ni afirmar
 aceptación SRI. Generar ZIP nuevo. Notificaciones y scripts fuera.
+
+## 28 de noviembre de 2026 · Expedientes regulatorios
+
+Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](.kiro/specs/expediente-regulatorio/avance-piloto.md) documentan las verificaciones pendientes para publicar.

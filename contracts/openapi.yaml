@@ -2149,6 +2149,299 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseRecognitionRule"
+  /regulatory/cases:
+    get:
+      tags:
+      - regulatory
+      summary: List Cases
+      operationId: list_cases_regulatory_cases_get
+      security:
+      - oauth2:
+        - tax:read
+      parameters:
+      - name: authority
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - SRI
+            - SCVS
+            - MUNICIPIO
+            - OTRO
+            type: string
+          - type: 'null'
+          title: Authority
+      - name: year
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 2100
+            minimum: 1900
+          - type: 'null'
+          title: Year
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+          title: Q
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaseRead'
+                title: Response List Cases Regulatory Cases Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags:
+      - regulatory
+      summary: Post Case
+      operationId: post_case_regulatory_cases_post
+      security:
+      - oauth2:
+        - tax:write
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /regulatory/cases/{case_id}:
+    get:
+      tags:
+      - regulatory
+      summary: Get Case
+      operationId: get_case_regulatory_cases__case_id__get
+      security:
+      - oauth2:
+        - tax:read
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Case Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseDetail'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /regulatory/cases/{case_id}/documents:
+    post:
+      tags:
+      - regulatory
+      summary: Post Document
+      operationId: post_document_regulatory_cases__case_id__documents_post
+      security:
+      - oauth2:
+        - tax:write
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Case Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_post_document_regulatory_cases__case_id__documents_post'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /regulatory/cases/{case_id}/documents/{document_id}/download:
+    get:
+      tags:
+      - regulatory
+      summary: Download
+      operationId: download_regulatory_cases__case_id__documents__document_id__download_get
+      security:
+      - oauth2:
+        - tax:read
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Case Id
+      - name: document_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Document Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+                title: Response Download Regulatory Cases  Case Id  Documents  Document Id  Download Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /regulatory/cases/{case_id}/filings:
+    post:
+      tags:
+      - regulatory
+      summary: Post Filing
+      operationId: post_filing_regulatory_cases__case_id__filings_post
+      security:
+      - oauth2:
+        - tax:write
+      parameters:
+      - name: case_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Case Id
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FilingCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FilingRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 components:
   securitySchemes:
     oauth2:
@@ -2249,6 +2542,449 @@ components:
         type: string
         format: uuid
   schemas:
+    Body_post_document_regulatory_cases__case_id__documents_post:
+      properties:
+        role:
+          type: string
+          enum:
+          - DECLARATION
+          - RECEIPT
+          - ANNEX
+          - PAYMENT
+          - COMMUNICATION
+          title: Role
+        file:
+          anyOf:
+          - type: string
+            contentMediaType: application/octet-stream
+          - type: 'null'
+          title: File
+        evidenceId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Evidenceid
+      type: object
+      required:
+      - role
+      title: Body_post_document_regulatory_cases__case_id__documents_post
+    CaseCreate:
+      properties:
+        taxPeriodId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Taxperiodid
+        authority:
+          type: string
+          enum:
+          - SRI
+          - SCVS
+          - MUNICIPIO
+          - OTRO
+          title: Authority
+        obligation:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Obligation
+        year:
+          type: integer
+          maximum: 2100.0
+          minimum: 1900.0
+          title: Year
+        periodLabel:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Periodlabel
+        jurisdiction:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Jurisdiction
+      additionalProperties: false
+      type: object
+      required:
+      - authority
+      - obligation
+      - year
+      - periodLabel
+      title: CaseCreate
+    CaseDetail:
+      properties:
+        taxPeriodId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Taxperiodid
+        authority:
+          type: string
+          enum:
+          - SRI
+          - SCVS
+          - MUNICIPIO
+          - OTRO
+          title: Authority
+        obligation:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Obligation
+        year:
+          type: integer
+          maximum: 2100.0
+          minimum: 1900.0
+          title: Year
+        periodLabel:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Periodlabel
+        jurisdiction:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Jurisdiction
+        id:
+          type: string
+          format: uuid
+          title: Id
+        status:
+          type: string
+          enum:
+          - PENDING
+          - FILED
+          title: Status
+        documents:
+          items:
+            $ref: '#/components/schemas/DocumentRead'
+          type: array
+          title: Documents
+        filings:
+          items:
+            $ref: '#/components/schemas/FilingRead'
+          type: array
+          title: Filings
+      additionalProperties: false
+      type: object
+      required:
+      - authority
+      - obligation
+      - year
+      - periodLabel
+      - id
+      - status
+      - documents
+      - filings
+      title: CaseDetail
+    CaseRead:
+      properties:
+        taxPeriodId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Taxperiodid
+        authority:
+          type: string
+          enum:
+          - SRI
+          - SCVS
+          - MUNICIPIO
+          - OTRO
+          title: Authority
+        obligation:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Obligation
+        year:
+          type: integer
+          maximum: 2100.0
+          minimum: 1900.0
+          title: Year
+        periodLabel:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Periodlabel
+        jurisdiction:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Jurisdiction
+        id:
+          type: string
+          format: uuid
+          title: Id
+        status:
+          type: string
+          enum:
+          - PENDING
+          - FILED
+          title: Status
+      additionalProperties: false
+      type: object
+      required:
+      - authority
+      - obligation
+      - year
+      - periodLabel
+      - id
+      - status
+      title: CaseRead
+    DeclaredAmount-Input:
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Code
+        label:
+          type: string
+          maxLength: 240
+          minLength: 1
+          title: Label
+        amount:
+          anyOf:
+          - type: number
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,16}|(?=[\d.]{1,19}0*$)\d{0,16}\.\d{0,2}0*$)
+          title: Amount
+        page:
+          type: integer
+          maximum: 1000.0
+          minimum: 1.0
+          title: Page
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - label
+      - amount
+      - page
+      title: DeclaredAmount
+    DeclaredAmount-Output:
+      properties:
+        code:
+          type: string
+          maxLength: 32
+          minLength: 1
+          title: Code
+        label:
+          type: string
+          maxLength: 240
+          minLength: 1
+          title: Label
+        amount:
+          type: string
+          pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,16}|(?=[\d.]{1,19}0*$)\d{0,16}\.\d{0,2}0*$)
+          title: Amount
+        page:
+          type: integer
+          maximum: 1000.0
+          minimum: 1.0
+          title: Page
+      additionalProperties: false
+      type: object
+      required:
+      - code
+      - label
+      - amount
+      - page
+      title: DeclaredAmount
+    DocumentRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        evidenceId:
+          type: string
+          format: uuid
+          title: Evidenceid
+        filename:
+          type: string
+          title: Filename
+        role:
+          type: string
+          enum:
+          - DECLARATION
+          - RECEIPT
+          - ANNEX
+          - PAYMENT
+          - COMMUNICATION
+          title: Role
+        sha256:
+          type: string
+          title: Sha256
+        identityStatus:
+          type: string
+          enum:
+          - MATCHED
+          - MISMATCH
+          - UNREADABLE
+          title: Identitystatus
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - evidenceId
+      - filename
+      - role
+      - sha256
+      - identityStatus
+      title: DocumentRead
+    FilingCreate:
+      properties:
+        reference:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Reference
+        filedOn:
+          type: string
+          format: date
+          title: Filedon
+        declarationDocumentId:
+          type: string
+          format: uuid
+          title: Declarationdocumentid
+        receiptDocumentId:
+          type: string
+          format: uuid
+          title: Receiptdocumentid
+        supersedesId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Supersedesid
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Reason
+        amounts:
+          items:
+            $ref: '#/components/schemas/DeclaredAmount-Input'
+          type: array
+          maxItems: 150
+          title: Amounts
+        subjectRuc:
+          type: string
+          pattern: ^[0-9]{13}$
+          title: Subjectruc
+      additionalProperties: false
+      type: object
+      required:
+      - reference
+      - filedOn
+      - declarationDocumentId
+      - receiptDocumentId
+      - subjectRuc
+      title: FilingCreate
+    FilingRead:
+      properties:
+        reference:
+          type: string
+          maxLength: 150
+          minLength: 1
+          title: Reference
+        filedOn:
+          type: string
+          format: date
+          title: Filedon
+        declarationDocumentId:
+          type: string
+          format: uuid
+          title: Declarationdocumentid
+        receiptDocumentId:
+          type: string
+          format: uuid
+          title: Receiptdocumentid
+        supersedesId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Supersedesid
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Reason
+        amounts:
+          items:
+            $ref: '#/components/schemas/DeclaredAmount-Output'
+          type: array
+          maxItems: 150
+          title: Amounts
+        id:
+          type: string
+          format: uuid
+          title: Id
+        version:
+          type: integer
+          title: Version
+        confirmedBy:
+          type: string
+          title: Confirmedby
+      additionalProperties: false
+      type: object
+      required:
+      - reference
+      - filedOn
+      - declarationDocumentId
+      - receiptDocumentId
+      - id
+      - version
+      - confirmedBy
+      title: FilingRead
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
     ReceivedReportsPreflight:
       type: object
       additionalProperties: false

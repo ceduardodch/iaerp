@@ -74,6 +74,7 @@ from app.models.receivables import (
     Receivable,
     ReceivableInstallment,
 )
+from app.models.regulatory import RegulatoryCase, RegulatoryDocument, RegulatoryFiling
 from app.models.tax import (
     FiscalDocument,
     FiscalDocumentTax,
@@ -91,6 +92,9 @@ from app.models.tax import (
 )
 
 __all__ = [
+    "RegulatoryCase",
+    "RegulatoryDocument",
+    "RegulatoryFiling",
     "AnalyticClassification",
     "AnalyticClassificationValue",
     "AnalyticAssignment",

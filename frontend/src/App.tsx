@@ -1,3 +1,4 @@
+import { linkedRegulatoryCase, replaceRegulatoryLink } from './utils/regulatoryLink'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, DollarSign, FileText, History, Mail, MessageSquare, Pencil, Receipt, ShoppingCart } from 'lucide-react'
 import {
@@ -98,6 +99,8 @@ const LeadsPage = lazy(() =>
   import('./components/crm').then((module) => ({ default: module.LeadsPage })),
 )
 // La sección tributaria también se carga bajo demanda: solo la usa quien declara.
+const RegulatoryPage = lazy(() => import('./components/regulatory/RegulatoryPage'))
+
 const TaxPage = lazy(() =>
   import('./components/tax').then((module) => ({ default: module.TaxPage })),
 )
@@ -4947,7 +4950,7 @@ function OrganizationPage({
 
 function Workspace() {
   const auth = useAuth()
-  const [section, setSection] = useState<Section>('overview')
+  const [section, setSection] = useState<Section>(() => linkedRegulatoryCase() ? 'regulatory' : 'overview')
   const [navigationVersion, setNavigationVersion] = useState(0)
   const [contractPartyId, setContractPartyId] = useState<string | undefined>()
   // Contacto por el que vienen filtradas facturas, cartera o compras al llegar
@@ -4991,6 +4994,7 @@ function Workspace() {
       <Sidebar
         currentSection={section}
         onNavigate={(newSection) => {
+          replaceRegulatoryLink('')
           if (newSection !== 'contracts') setContractPartyId(undefined)
           if (newSection === 'tax') setTaxInitialTab('month')
           setPartyFilterId(undefined)
@@ -5089,6 +5093,13 @@ function Workspace() {
                   })
                 }}
               />
+            </Suspense>
+          </ErrorBoundary>
+        ) : null}
+        {section === 'regulatory' ? (
+          <ErrorBoundary label="los expedientes regulatorios">
+            <Suspense fallback={<SectionLoadingSkeleton label="Cargando expedientes…" />}>
+              <RegulatoryPage key={contextQuery.data.tenantId} token={token} context={contextQuery.data} />
             </Suspense>
           </ErrorBoundary>
         ) : null}

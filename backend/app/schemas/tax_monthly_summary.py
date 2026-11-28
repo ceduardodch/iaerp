@@ -1,11 +1,14 @@
 """Resumen de Tributario para lectura sin datos personales ni adjuntos."""
 
+from datetime import date
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from pydantic import ConfigDict, Field
 
 from app.schemas.base import APIModel
+from app.schemas.regulatory import DeclaredAmount
 
 
 class _TaxReadModel(APIModel):
@@ -32,6 +35,16 @@ class ClassifiedPurchases(_TaxReadModel):
     pending_review_purchases_base: Decimal
 
 
+class FiledAmounts(_TaxReadModel):
+    """Casilleros confirmados contra el formulario vigente, con su página de origen."""
+
+    case_id: UUID
+    version: int
+    filed_on: date
+    declaration_document_id: UUID
+    fields: list[DeclaredAmount]
+
+
 class TaxSummaryMonth(_TaxReadModel):
     month: int = Field(ge=1, le=12)
     iva_period_status: str | None
@@ -41,11 +54,7 @@ class TaxSummaryMonth(_TaxReadModel):
     requires_external_review: bool
     classified_purchases: ClassifiedPurchases | None
     recorded: RecordedTaxAmounts | None
-    filed_amounts: None = Field(
-        description=(
-            "Los valores efectivamente presentados no están almacenados en forma estructurada."
-        )
-    )
+    filed_amounts: FiledAmounts | None
 
 
 class TaxMonthlySummary(_TaxReadModel):

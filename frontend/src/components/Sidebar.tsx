@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth'
 import { ErpModal } from './erp/ErpModal'
 
-export type Section = 'overview' | 'parties' | 'catalogs' | 'invoices' | 'purchases' | 'receivables' | 'organization' | 'contracts' | 'crm' | 'tax' | 'action-queue' | 'payroll' | 'notifications'
+export type Section = 'overview' | 'parties' | 'catalogs' | 'invoices' | 'purchases' | 'receivables' | 'organization' | 'contracts' | 'crm' | 'tax' | 'regulatory' | 'action-queue' | 'payroll' | 'notifications'
 
 type NavigationItem = { id: Section; label: string }
 type NavigationGroup = { id: string; label: string; items: NavigationItem[] }
@@ -30,6 +30,7 @@ const navigationGroups: NavigationGroup[] = [
       { id: 'receivables', label: 'Cartera' },
       { id: 'purchases', label: 'Compras' },
       { id: 'tax', label: 'Tributario' },
+      { id: 'regulatory', label: 'Expedientes regulatorios' },
     ],
   },
   {

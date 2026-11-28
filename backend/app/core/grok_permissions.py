@@ -9,6 +9,7 @@ _READ_SCOPES = frozenset(
     {"context:read", "invoices:read", "parties:read", "products:read", "receivables:read"}
 )
 GROK_BUSINESS_ANALYSIS_SCOPE = "grok:business-analysis:read"
+GROK_REGULATORY_SCOPE = "grok:regulatory:read"
 GROK_TAX_SUMMARY_SCOPE = "grok:tax-summary:read"
 _TAX_READER_ROLES = frozenset({"owner", "admin", "accountant", "auditor"})
 _OIDC_SCOPES = frozenset({"openid", "profile", "email", "organization", "offline_access"})
@@ -44,4 +45,6 @@ def grok_effective_scopes(
         and roles.intersection({"owner", "admin"})
     ):
         effective |= {"reports:read"}
+    if analysis_enabled and GROK_REGULATORY_SCOPE in scopes and _TAX_READER_ROLES & roles:
+        effective |= {"regulatory:read"}
     return effective

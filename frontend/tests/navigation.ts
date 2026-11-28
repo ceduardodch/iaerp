@@ -9,6 +9,7 @@ const sectionGroups: Record<string, string> = {
   Cartera: 'Operaciones',
   Compras: 'Operaciones',
   Tributario: 'Operaciones',
+  'Expedientes regulatorios': 'Operaciones',
   Catálogos: 'Administración',
   Empresa: 'Administración',
   Nómina: 'Administración',

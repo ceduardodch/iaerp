@@ -90,6 +90,10 @@ con ventas, compras, bases de IVA y retenciones recibidas de renta, IVA e ISD.
 El total indica cuántos meses aportaron comprobantes. Un mes sin documentos
 queda sin importes. El estado del período y el acuse del 104 permiten identificar
 qué declaraciones requieren cotejo con los formularios presentados al SRI.
+En el piloto, `filedAmounts` lee los casilleros confirmados de la versión vigente
+del expediente SRI/IVA vinculado al período de la empresa. Cada importe conserva
+su documento y página. Un cero confirmado se conserva como cero. Sin una
+presentación vinculada, el campo queda nulo.
 
 La herramienta requiere `tax:read`. El conector delegado de Grok requiere
 además membresía activa con rol de propietario, administrador, contador o
@@ -203,3 +207,9 @@ guardar secretos ni documentos completos en trazas.
 Cada tool tiene nombre estable, version de esquema y ejemplos. Un cambio
 incompatible crea una nueva version o pasa por una ventana de deprecacion. Los
 contratos se prueban con MCP Inspector y clientes automatizados.
+
+## Expedientes presentados ante organismos
+
+La búsqueda `regulatory.list_cases` devuelve expedientes de la empresa autenticada, con filtros de organismo y ejercicio y paginación. Con el identificador devuelto, `regulatory.get_case` consulta la presentación vigente, las versiones previas, los documentos de respaldo disponibles y los importes confirmados con su página de origen. La consulta devuelve identificadores de documentos para localizar la fuente dentro de IAERP. Abrir `/?expediente=<caseId>` con una sesión de la empresa autorizada y consultar el documento y la página indicados. Un valor ausente se informa como pendiente de verificación; un cero confirmado se conserva.
+
+Ambas herramientas requieren `regulatory:read`. El cliente delegado de Grok recibe ese permiso cuando su token contiene `grok:regulatory:read`, la empresa está habilitada para análisis y su membresía activa corresponde a propietario, administrador, contador o auditor. El catálogo de herramientas y las invocaciones verifican la misma autorización.
