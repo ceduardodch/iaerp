@@ -12,3 +12,5 @@ La entrada en IAERP es **Operaciones → Expedientes regulatorios** una vez desp
 | E11–E12 | Calendario, avisos, extracción asistida e importadores siguen en el [backlog](tasks.md). |
 
 Para publicar todavía se requiere validar la migración y concurrencia en PostgreSQL, ejecutar la navegación en un navegador de CI, cotejar el primer expediente con contabilidad y verificar el acceso delegado desde Grok en el entorno desplegado. La verificación del RUC del piloto requiere un PDF con texto legible. Las pruebas usaron datos sintéticos.
+
+Suite completa del backend: 1.080 aprobadas, 43 omitidas y dos fallos reproducidos también en la versión base, en la comprobación de salud de dependencias y en la identificación duplicada de nómina.
