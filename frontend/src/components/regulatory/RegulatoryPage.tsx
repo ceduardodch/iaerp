@@ -1,28 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Folder } from 'lucide-react'
+import { ArrowLeft, Plus } from 'lucide-react'
 
 import { ApiError, apiRequest, idempotencyKey, type TaxPeriod, type TenantContext } from '../../api'
-import { ErpButton, ErpDataTable, ErpEmptyState, ErpFormPanel, ErpPageHeader, ErpPanel, ErpStatusBadge, ErpToolbar } from '../erp'
+import { ErpButton, ErpEmptyState, ErpFormPanel, ErpPageHeader } from '../erp'
 import { CaseContents } from './CaseContents'
-import { authorityLabels, casePath, listCases, save, type Authority, type CaseDetail, type CaseEntry } from './regulatory'
+import { authorityLabels, casePath, listCases, save, displayNames, folderPath, updateName, type NameIndex, type Authority, type CaseDetail, type CaseEntry } from './regulatory'
 import { linkedRegulatoryCase, replaceRegulatoryLink } from '../../utils/regulatoryLink'
+import { Explorer, FolderTrail } from './Explorer'
+import { RenameButton, RenameDialog, type RenameItem } from './Rename'
 import './regulatory.css'
 
-const folderPath = (row: CaseEntry): string[] => [
-  authorityLabels[row.authority],
-  ...(row.jurisdiction ? [row.jurisdiction] : []),
-  row.obligation,
-  String(row.year),
-]
-
-function NewCase({ token, context, onSaved, onCancel }: {
-  token: string; context: TenantContext; onSaved: (id: string) => void; onCancel: () => void
+function NewCase({ token, context, path, folderCase, onSaved, onCancel }: {
+  token: string; context: TenantContext; path: string[]; folderCase?: CaseEntry; onSaved: (id: string) => void; onCancel: () => void
 }) {
   const [key] = useState(() => idempotencyKey('regulatory-case'))
-  const [authority, setAuthority] = useState<Authority>('SRI')
-  const [obligation, setObligation] = useState('')
-  const [year, setYear] = useState(String(new Date().getFullYear()))
+  const [authority, setAuthority] = useState<Authority>((path[0] as Authority) ?? 'SRI')
+  const obligationDepth = folderCase?.jurisdiction ? 3 : 2
+  const [obligation, setObligation] = useState(path.length >= obligationDepth ? folderCase?.obligation ?? '' : '')
+  const [year, setYear] = useState(String(path.length > obligationDepth && folderCase ? folderCase.year : new Date().getFullYear()))
   const [periodId, setPeriodId] = useState('')
   const [manualLabel, setManualLabel] = useState('')
   const isIva = authority === 'SRI' && obligation.trim().toUpperCase() === 'IVA'
@@ -47,7 +43,7 @@ function NewCase({ token, context, onSaved, onCancel }: {
     <label>Organismo<select value={authority} onChange={e => setAuthority(e.target.value as Authority)}>
       {Object.entries(authorityLabels).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select></label>
-    {authority === 'MUNICIPIO' && <label>Cantón<input name="jurisdiction" maxLength={120} required /></label>}
+    {authority === 'MUNICIPIO' && <label>Cantón<input name="jurisdiction" defaultValue={path[0] === 'MUNICIPIO' ? path[1] : undefined} maxLength={120} required /></label>}
     <label>Obligación o trámite<input name="obligation" maxLength={160} value={obligation} onChange={e => setObligation(e.target.value)} required /></label>
     <label>Ejercicio<input name="year" type="number" required min={1900} max={2100} value={year} onChange={e => setYear(e.target.value)} /></label>
     {isIva && <label>Mes de Tributario vinculado<select key={year} name="taxPeriodId" value={linkedPeriod?.id ?? ''} onChange={e => setPeriodId(e.target.value)}>
@@ -59,62 +55,13 @@ function NewCase({ token, context, onSaved, onCancel }: {
   </ErpFormPanel>
 }
 
-function Explorer({ rows, company, open }: { rows: CaseEntry[]; company: string; open: (id: string) => void }) {
+export default function RegulatoryPage({ token, context }: { token: string; context: TenantContext }) {
+  const cache = useQueryClient()
   const [path, setPath] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
-  const term = search.trim().toLocaleLowerCase('es')
-  const visible = rows.filter(row => {
-    const parts = folderPath(row)
-    return path.every((part, i) => parts[i] === part)
-      && (!status || row.status === status)
-      && [...parts, row.periodLabel, row.authority].join(' ').toLocaleLowerCase('es').includes(term)
-  })
-  const filtered = Boolean(term || status)
-  const folders = new Set<string>()
-  const items = visible.filter(row => {
-    const next = folderPath(row)[path.length]
-    if (!filtered && next) {
-      folders.add(next)
-      return false
-    }
-    return true
-  })
-  return <>
-    <ErpToolbar>
-      <label className="search-field">Buscar expediente<input type="search" value={search}
-        placeholder="Organismo, trámite o período" onChange={e => setSearch(e.target.value)} /></label>
-      <label className="search-field">Estado<select value={status} onChange={e => setStatus(e.target.value)}>
-        <option value="">Todos</option><option value="PENDING">Pendiente</option><option value="FILED">Presentado</option>
-      </select></label>
-    </ErpToolbar>
-    <nav aria-label="Ruta de carpetas" className="regulatory-path">
-      {[company, ...path].map((name, i) => <span key={i}>{i > 0 && ' / '}
-        {i === path.length ? <strong>{name}</strong> :
-          <ErpButton variant="ghost" onClick={() => setPath(path.slice(0, i))}>{name}</ErpButton>}
-      </span>)}
-    </nav>
-    {folders.size > 0 && <ErpPanel title="Carpetas">
-      <div className="regulatory-folders">{[...folders].sort((a,b) => a.localeCompare(b,'es')).map(name =>
-        <ErpButton key={name} onClick={() => setPath([...path, name])}>
-          <Folder size={18} aria-hidden="true" /> {name}
-        </ErpButton>)}</div>
-    </ErpPanel>}
-    {(items.length > 0 || !folders.size) && <ErpPanel title="Expedientes" count={items.length}>
-      <ErpDataTable ariaLabel="Expedientes regulatorios" rows={items} rowKey={r => r.id}
-        columns={[
-          { header: 'Obligación', cell: r => <ErpButton variant="ghost" onClick={() => open(r.id)}>{r.obligation}</ErpButton> },
-          { header: 'Organismo', cell: r => [authorityLabels[r.authority], r.jurisdiction].filter(Boolean).join(' · ') },
-          { header: 'Período', cell: r => r.periodLabel + ' · ' + r.year },
-          { header: 'Estado', cell: r => <ErpStatusBadge tone={r.status === 'FILED' ? 'success' : 'warning'}>{r.status === 'FILED' ? 'Presentado' : 'Pendiente'}</ErpStatusBadge> },
-        ]}
-        emptyState={<ErpEmptyState title="Sin expedientes" description={filtered ? 'Revisa los filtros de esta carpeta.' : 'Aún no se han registrado expedientes en esta carpeta.'} />} />
-    </ErpPanel>}
-  </>
-}
-
-export default function RegulatoryPage({ token, context }: { token: string; context: TenantContext }) {
-  const cache = useQueryClient()
+  const [renaming, setRenaming] = useState<RenameItem | null>(null)
+  const [announcement, setAnnouncement] = useState('')
   const [selected, select] = useState(linkedRegulatoryCase)
   function setSelected(id: string) {
     setUnavailable(false)
@@ -126,6 +73,16 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
   const canRead = context.scopes.includes('tax:read')
   const canWrite = context.scopes.includes('tax:write')
   const base = ['regulatory', context.tenantId]
+  const aliases = useQuery({ queryKey: [...base, 'names'], enabled: canRead,
+    queryFn: ({ signal }) => apiRequest<NameIndex>(token, '/regulatory/names', { signal }) })
+  const names = useMemo(() => displayNames(aliases.data), [aliases.data])
+  const rename = canWrite && aliases.isSuccess ? setRenaming : undefined
+  function navigate(next: string[]) {
+    setPath(next)
+    setSearch('')
+    setStatus('')
+    setSelected('')
+  }
   const list = useQuery({ queryKey: [...base, 'list'], enabled: canRead && !selected && !creating,
     queryFn: ({ signal }) => listCases(token, signal) })
   const detail = useQuery({ queryKey: [...base, 'case', selected], enabled: canRead && !!selected,
@@ -140,18 +97,38 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
   }, [selected, detail.error])
   const refresh = () => cache.invalidateQueries({ queryKey: base })
   if (!canRead) return <ErpEmptyState title="Expedientes regulatorios" description="Necesitas el permiso de lectura tributaria para consultar esta empresa." />
-  if (creating) return <NewCase token={token} context={context} onCancel={() => setCreating(false)}
+  if (creating) return <NewCase path={path} folderCase={list.data?.find(row => {
+    const parts = folderPath(row)
+    return path.length > 0 && path.every((key, i) => parts[i] === key)
+  })} token={token} context={context} onCancel={() => setCreating(false)}
     onSaved={id => { setCreating(false); setSelected(id); void refresh() }} />
   const query = selected ? detail : list
+  const current = selected ? detail.data : undefined
   return <div className="regulatory-page">
-    <ErpPageHeader eyebrow={context.name} title={detail.data && selected ? detail.data.obligation : 'Expedientes regulatorios'}
-      subtitle={detail.data && selected ? [...folderPath(detail.data), detail.data.periodLabel].join(' / ') : undefined}
-      actions={selected ? <ErpButton onClick={() => setSelected('')}>Volver a expedientes</ErpButton> :
-        canWrite && <ErpButton variant="primary" onClick={() => setCreating(true)}>Nuevo expediente</ErpButton>} />
+    <ErpPageHeader eyebrow={context.name} title={current ? names.case(current) : 'Expedientes regulatorios'}
+      subtitle={current ? current.obligation + ' · ' + current.periodLabel : undefined}
+      actions={selected ? <>
+        {current && rename && <RenameButton name={names.case(current)} onClick={() => rename({
+          target: { kind: 'case', id: current.id }, current: names.case(current),
+        })} />}
+        <ErpButton onClick={() => setSelected('')}><ArrowLeft size={16} aria-hidden="true" />Volver a expedientes</ErpButton>
+      </> : canWrite && <ErpButton variant="primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Nuevo expediente</ErpButton>} />
+    <FolderTrail company={context.name} names={names} path={current ? folderPath(current) : path}
+      current={current ? names.case(current) : undefined} navigate={navigate} />
     {unavailable && <p role="status">El expediente solicitado no está disponible para esta empresa.</p>}
+    {aliases.isError && <p className="form-error" role="alert">No se pudieron cargar los nombres personalizados.
+      {' '}<ErpButton onClick={() => void aliases.refetch()}>Reintentar nombres</ErpButton></p>}
     {query.isPending && <p role="status">Cargando expedientes…</p>}
     {query.isError && <p className="form-error" role="alert">{query.error.message} <ErpButton onClick={() => void query.refetch()}>Reintentar</ErpButton></p>}
-    {selected && detail.data && <CaseContents key={selected} token={token} context={context} detail={detail.data} onSaved={refresh} />}
-    {!selected && list.data && <Explorer rows={list.data} company={context.name} open={setSelected} />}
+    {current && <CaseContents key={current.id} token={token} context={context} detail={current} names={names} rename={rename} onSaved={refresh} />}
+    {!selected && list.data && <Explorer rows={list.data} path={path} names={names} rename={rename} navigate={navigate}
+      search={search} setSearch={setSearch} status={status} setStatus={setStatus} open={setSelected} />}
+    <span className="regulatory-announcement" role="status">{announcement}</span>
+    {renaming && rename && <RenameDialog item={renaming} token={token} onClose={() => setRenaming(null)}
+      onSaved={name => {
+        cache.setQueryData<NameIndex>([...base, 'names'], index => index && updateName(index, renaming.target, name))
+        void cache.invalidateQueries({ queryKey: [...base, 'names'] })
+        setAnnouncement('Nombre actualizado.')
+      }} />}
   </div>
 }

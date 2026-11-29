@@ -1,9 +1,10 @@
+import unicodedata
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, Self, get_args
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.base import APIModel
 
@@ -82,3 +83,45 @@ class FilingRead(FilingBase):
 class CaseDetail(CaseRead):
     documents: list[DocumentRead]
     filings: list[FilingRead]
+
+
+class RegulatoryName(RegulatoryModel):
+    name: str = Field(min_length=1, max_length=160)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        if any(ch in "/\\" or unicodedata.category(ch) == "Cc" for ch in value):
+            raise ValueError("Evita separadores de ruta y caracteres de control.")
+        return value
+
+
+class FolderName(RegulatoryName):
+    path: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(
+        min_length=1, max_length=4
+    )
+
+    @field_validator("path")
+    @classmethod
+    def check_authority(cls, path: list[str]) -> list[str]:
+        if path[0] not in get_args(Authority):
+            raise ValueError("Selecciona un organismo válido.")
+        return path
+
+
+class ItemName(RegulatoryName):
+    id: uuid.UUID
+
+
+class FolderRename(FolderName):
+    kind: Literal["folder"]
+
+
+class ItemRename(ItemName):
+    kind: Literal["case", "document"]
+
+
+class RegulatoryNames(RegulatoryModel):
+    folders: list[FolderName]
+    cases: list[ItemName]
+    documents: list[ItemName]

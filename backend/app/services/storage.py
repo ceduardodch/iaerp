@@ -22,6 +22,7 @@ import io
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import lru_cache
+from urllib.parse import quote
 
 from minio import Minio
 from minio.error import S3Error
@@ -228,8 +229,15 @@ def _presigned_download_url_sync(
 ) -> str:
     response_headers: dict[str, str | list[str] | tuple[str]] | None = None
     if file_name and content_type:
+        # Keep the quoted fallback valid in HTTP headers and preserve accents in filename*.
+        fallback = "".join(
+            char if " " <= char <= "~" and char not in '\"/\\' else "_" for char in file_name
+        )
+        disposition = f'{content_disposition}; filename="{fallback}"'
+        if fallback != file_name:
+            disposition += f"; filename*=UTF-8''{quote(file_name, safe='')}"
         response_headers = {
-            "response-content-disposition": f'{content_disposition}; filename="{file_name}"',
+            "response-content-disposition": disposition,
             "response-content-type": content_type,
         }
     return client.presigned_get_object(

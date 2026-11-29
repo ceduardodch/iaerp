@@ -292,9 +292,11 @@ async def test_private_source_download_checks_case_and_company_before_signing(
     wrong_folder = await create_case(client, writer_a, periodLabel="Mayo")
     doc = await attach(client, writer_a, a["id"], "ANNEX", "anexo.pdf")
     signed_keys = []
+    download_options = []
 
     async def presign(*, object_key, **kwargs):
         signed_keys.append(object_key)
+        download_options.append(kwargs)
         return "https://archivos.example.test/descarga-temporal"
 
     monkeypatch.setattr("app.services.storage.generate_presigned_download_url", presign)
@@ -313,3 +315,102 @@ async def test_private_source_download_checks_case_and_company_before_signing(
     assert result.json()["url"] == "https://archivos.example.test/descarga-temporal"
     assert result.headers["cache-control"] == "no-store"
     assert signed_keys == list(objects)
+    renamed = await client.put(
+        "/api/v1/regulatory/names",
+        headers=mutation(writer_a),
+        json={"kind": "document", "id": doc["id"], "name": "Declaración de enero"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    again = await client.get(
+        f"{CASES}/{a['id']}/documents/{doc['id']}/download", headers=auth(writer_a)
+    )
+    assert again.status_code == 200
+    assert signed_keys == list(objects) * 2
+    assert download_options[-1] == {
+        "file_name": "Declaración de enero.pdf",
+        "content_type": "application/pdf",
+    }
+
+
+async def test_folder_names_persist_under_original_path_and_check_siblings(client):
+    a = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
+    b = await token_for(client, "b@iaerp.local", TENANT_B, TAX_SCOPES)
+    reader = await token_for(client, "a@iaerp.local", TENANT_A, ["tax:read"])
+    url = "/api/v1/regulatory/names"
+
+    async def rename(path, name, token=a):
+        return await client.put(
+            url, json={"kind": "folder", "path": path, "name": name}, headers=mutation(token)
+        )
+
+    assert (await rename(["SRI"], "Municipio")).status_code == 409
+    assert (await rename(["SRI"], "Tributos", reader)).status_code == 403
+    assert (await rename(["SRI"], " Tributos ")).json() == {"name": "Tributos"}
+    assert (await rename(["OTRO"], "TRIBUTOS")).status_code == 409
+    assert (await rename(["MUNICIPIO", "Quito"], "Oficina")).status_code == 404
+    await create_case(client, a, authority="MUNICIPIO", jurisdiction="Quito")
+    assert (
+        await rename(["MUNICIPIO", "Quito", "IVA", "2026"], "Ejercicio fiscal")
+    ).status_code == 200
+    assert (await rename(["MUNICIPIO", "Quito", "IVA"], "Obligación")).status_code == 200
+    assert (await rename(["MUNICIPIO", "Quito", "Obligación"], "Inventado")).status_code == 404
+    assert (await rename(["MUNICIPIO", "Quito"], "Oficina", b)).status_code == 404
+    assert (await rename(["SRI"], "mal/nombre")).status_code == 422
+    assert (await rename(["SRI"], "  ")).status_code == 422
+    names = (await client.get(url, headers=auth(reader))).json()
+    assert {tuple(r["path"]): r["name"] for r in names["folders"]} == {
+        ("SRI",): "Tributos",
+        ("MUNICIPIO", "Quito", "IVA", "2026"): "Ejercicio fiscal",
+        ("MUNICIPIO", "Quito", "IVA"): "Obligación",
+    }
+    empty = {"folders": [], "cases": [], "documents": []}
+    assert (await client.get(url, headers=auth(b))).json() == empty
+
+
+async def test_case_and_document_names_preserve_originals_and_isolate_tenants(client, objects):
+    a = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
+    b = await token_for(client, "b@iaerp.local", TENANT_B, TAX_SCOPES)
+    first = await create_case(client, a)
+    await create_case(client, a, periodLabel="Noviembre")
+    doc = await attach(client, a, first["id"], "ANNEX", "datos.pdf")
+    await attach(client, a, first["id"], "ANNEX", "otro.pdf")
+    url = "/api/v1/regulatory/names"
+    for kind, item, taken, name in (
+        ("case", first, "NOVIEMBRE", "Expediente octubre"),
+        ("document", doc, "OTRO.PDF", "Anexo de octubre.pdf"),
+    ):
+        payload = {"kind": kind, "id": item["id"], "name": name}
+        assert (await client.put(url, json=payload, headers=mutation(b))).status_code == 404
+        clash = await client.put(url, json=payload | {"name": taken}, headers=mutation(a))
+        assert clash.status_code == 409
+        key = mutation(a)
+        assert (await client.put(url, json=payload, headers=key)).json() == {"name": name}
+        assert (await client.put(url, json=payload, headers=key)).json() == {"name": name}
+        conflict = await client.put(url, json=payload | {"name": "Diferente"}, headers=key)
+        assert conflict.status_code == 409
+    names = (await client.get(url, headers=auth(a))).json()
+    assert names["cases"] == [{"id": first["id"], "name": "Expediente octubre"}]
+    assert names["documents"] == [{"id": doc["id"], "name": "Anexo de octubre.pdf"}]
+    case = (await client.get(f"{CASES}/{first['id']}", headers=auth(a))).json()
+    assert case["periodLabel"] == "Octubre" and case["obligation"] == "IVA"
+    assert doc in case["documents"]
+    assert len(objects) == 2
+
+
+async def test_document_rename_compares_effective_pdf_download_names(client, objects):
+    token = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
+    entry = await create_case(client, token)
+    first = await attach(client, token, entry["id"], "ANNEX", "borrador.pdf")
+    second = await attach(client, token, entry["id"], "ANNEX", "informe.PDF")
+
+    async def rename(item, name):
+        return await client.put(
+            "/api/v1/regulatory/names",
+            json={"kind": "document", "id": item["id"], "name": name},
+            headers=mutation(token),
+        )
+
+    assert (await rename(first, "INFORME")).status_code == 409
+    assert (await rename(second, "Resumen")).status_code == 200
+    assert (await rename(first, "resumen.pdf")).status_code == 409
+    assert (await rename(first, "Informe")).status_code == 200
