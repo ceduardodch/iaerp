@@ -5,7 +5,7 @@ import { ArrowLeft, Plus } from 'lucide-react'
 import { ApiError, apiRequest, idempotencyKey, type TaxPeriod, type TenantContext } from '../../api'
 import { ErpButton, ErpEmptyState, ErpFormPanel, ErpPageHeader } from '../erp'
 import { CaseContents } from './CaseContents'
-import { authorityLabels, casePath, listCases, save, displayNames, folderPath, type NameIndex, type Authority, type CaseDetail, type CaseEntry } from './regulatory'
+import { authorityLabels, casePath, listCases, save, displayNames, folderPath, updateName, type NameIndex, type Authority, type CaseDetail, type CaseEntry } from './regulatory'
 import { linkedRegulatoryCase, replaceRegulatoryLink } from '../../utils/regulatoryLink'
 import { Explorer, FolderTrail } from './Explorer'
 import { RenameButton, RenameDialog, type RenameItem } from './Rename'
@@ -125,6 +125,10 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
       search={search} setSearch={setSearch} status={status} setStatus={setStatus} open={setSelected} />}
     <span className="regulatory-announcement" role="status">{announcement}</span>
     {renaming && rename && <RenameDialog item={renaming} token={token} onClose={() => setRenaming(null)}
-      onSaved={async () => { await cache.invalidateQueries({ queryKey: [...base, 'names'] }); setAnnouncement('Nombre actualizado.') }} />}
+      onSaved={name => {
+        cache.setQueryData<NameIndex>([...base, 'names'], index => index && updateName(index, renaming.target, name))
+        void cache.invalidateQueries({ queryKey: [...base, 'names'] })
+        setAnnouncement('Nombre actualizado.')
+      }} />}
   </div>
 }

@@ -17,7 +17,7 @@ export function RenameButton({ name, onClick }: { name: string; onClick: () => v
 }
 
 export function RenameDialog({ item, token, onSaved, onClose }: {
-  item: RenameItem; token: string; onSaved: () => Promise<void>; onClose: () => void
+  item: RenameItem; token: string; onSaved: (name: string) => void; onClose: () => void
 }) {
   const [value, setValue] = useState(item.current)
   const lastRequest = useRef<{ name: string; key: string } | null>(null)
@@ -33,7 +33,7 @@ export function RenameDialog({ item, token, onSaved, onClose }: {
         body: JSON.stringify({ ...item.target, name }),
       })
     },
-    onSuccess: async () => { await onSaved(); onClose() },
+    onSuccess: result => { onSaved(result.name); onClose() },
   })
   return <ErpModal title="Cambiar nombre" onClose={onClose} size="sm" initialFocusSelector="input" closeDisabled={mutation.isPending}>
     <form className="regulatory-rename-form" onSubmit={event => {

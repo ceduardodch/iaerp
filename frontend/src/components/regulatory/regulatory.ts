@@ -96,3 +96,12 @@ export type DisplayNames = ReturnType<typeof displayNames>
 export function folderPath(row: CaseEntry): string[] {
   return [row.authority, ...(row.jurisdiction ? [row.jurisdiction] : []), row.obligation, String(row.year)]
 }
+
+export function updateName(index: NameIndex, target: NameTarget, name: string): NameIndex {
+  if (target.kind === 'folder') {
+    const key = JSON.stringify(target.path)
+    return { ...index, folders: [...index.folders.filter(entry => JSON.stringify(entry.path) !== key), { path: target.path, name }] }
+  }
+  const collection = target.kind === 'case' ? 'cases' : 'documents'
+  return { ...index, [collection]: [...index[collection].filter(entry => entry.id !== target.id), { id: target.id, name }] }
+}
