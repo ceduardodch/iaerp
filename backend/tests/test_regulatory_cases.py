@@ -395,3 +395,22 @@ async def test_case_and_document_names_preserve_originals_and_isolate_tenants(cl
     assert case["periodLabel"] == "Octubre" and case["obligation"] == "IVA"
     assert doc in case["documents"]
     assert len(objects) == 2
+
+
+async def test_document_rename_compares_effective_pdf_download_names(client, objects):
+    token = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
+    entry = await create_case(client, token)
+    first = await attach(client, token, entry["id"], "ANNEX", "borrador.pdf")
+    second = await attach(client, token, entry["id"], "ANNEX", "informe.PDF")
+
+    async def rename(item, name):
+        return await client.put(
+            "/api/v1/regulatory/names",
+            json={"kind": "document", "id": item["id"], "name": name},
+            headers=mutation(token),
+        )
+
+    assert (await rename(first, "INFORME")).status_code == 409
+    assert (await rename(second, "Resumen")).status_code == 200
+    assert (await rename(first, "resumen.pdf")).status_code == 409
+    assert (await rename(first, "Informe")).status_code == 200

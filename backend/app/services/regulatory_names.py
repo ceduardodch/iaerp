@@ -48,6 +48,10 @@ _ROOT_NAMES = {
 }
 
 
+def pdf_filename(name: str) -> str:
+    return name if name.lower().endswith(".pdf") else name + ".pdf"
+
+
 def ensure_available(name: str, siblings: Iterable[str]) -> None:
     key = unicodedata.normalize("NFC", name).casefold()
     if any(unicodedata.normalize("NFC", sibling).casefold() == key for sibling in siblings):
@@ -140,6 +144,6 @@ async def rename_item(session: AsyncSession, tenant_id: uuid.UUID, data: ItemRen
                 doc.case_id == item.case_id,
             )
         )
-        ensure_available(data.name, sibling_names)
+        ensure_available(pdf_filename(data.name), (pdf_filename(name) for name in sibling_names))
         item.display_name = data.name
     return str(data.id)

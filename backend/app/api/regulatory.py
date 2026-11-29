@@ -157,9 +157,9 @@ async def download(
         document = result.one_or_none()
         if document is None:
             raise HTTPException(404, "Documento no encontrado.")
-        filename = document.display_name
-        if filename and not filename.lower().endswith(".pdf"):
-            filename += ".pdf"
+        filename = (
+            regulatory_names.pdf_filename(document.display_name) if document.display_name else None
+        )
         url = await evidence.download_url(
             session, context, evidence_id=document.evidence_id, download_filename=filename
         )

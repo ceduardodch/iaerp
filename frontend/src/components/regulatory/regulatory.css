@@ -8,7 +8,7 @@
 .regulatory-path strong { color: var(--ink); }
 .regulatory-path button { background: transparent; border: 0; border-radius: .4rem; color: var(--forest); }
 .regulatory-path button:hover { background: var(--surface-inset); text-decoration: underline; }
-.regulatory-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .8rem; }
+.regulatory-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(12rem, 23%)), 1fr)); gap: .8rem; padding: 1rem; }
 .regulatory-folder-tile {
   --folder-back: #b87819; --folder-front: #f0bd52; --folder-edge: #e8a63c;
   position: relative; min-width: 0; isolation: isolate; border: 1px solid var(--line);
