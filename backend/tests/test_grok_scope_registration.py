@@ -67,7 +67,8 @@ fi
         "clients/id-iaerp-grok-informes/optional-client-scopes/id-tax:read",
         "clients/id-iaerp-grok-informes/default-client-scopes/id-grok:tax-summary:read",
         "clients/id-iaerp-grok-informes/default-client-scopes/id-grok:business-analysis:read",
+        "clients/id-iaerp-grok-informes/default-client-scopes/id-grok:regulatory:read",
     ]
     assert relevant == (assignments_per_run * 2 if connector_exists else [])
-    for grant in ("grok:tax-summary:read", "grok:business-analysis:read"):
+    for grant in ("grok:tax-summary:read", "grok:business-analysis:read", "grok:regulatory:read"):
         assert scopes.read_text().count(f"id-{grant},{grant}") == int(connector_exists)

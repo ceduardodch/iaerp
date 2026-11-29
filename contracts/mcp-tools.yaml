@@ -11,6 +11,70 @@ defaults:
   auditRequired: true
   policyRequired: true
 tools:
+  - name: regulatory.list_cases
+    effect: read
+    scope: regulatory:read
+    description: Buscar expedientes regulatorios de la empresa autenticada y obtener su identificador.
+    inputSchema:
+      additionalProperties: false
+      properties:
+        authority:
+          anyOf:
+          - enum:
+            - SRI
+            - SCVS
+            - MUNICIPIO
+            - OTRO
+            type: string
+          - type: 'null'
+          default: null
+        year:
+          anyOf:
+          - maximum: 2100
+            minimum: 1900
+            type: integer
+          - type: 'null'
+          default: null
+        q:
+          anyOf:
+          - maxLength: 160
+            minLength: 1
+            type: string
+          - type: 'null'
+          default: null
+        limit:
+          default: 50
+          maximum: 100
+          minimum: 1
+          type: integer
+        offset:
+          default: 0
+          minimum: 0
+          type: integer
+      type: object
+    outputSchema:
+      $ref: '#/$defs/RegulatoryCasePage'
+  - name: regulatory.get_case
+    effect: read
+    scope: regulatory:read
+    description: Leer la presentación vigente o su versión solicitada con casilleros, fuentes y faltantes.
+    inputSchema:
+      additionalProperties: false
+      properties:
+        caseId:
+          format: uuid
+          type: string
+        version:
+          anyOf:
+          - minimum: 1
+            type: integer
+          - type: 'null'
+          default: null
+      required:
+      - caseId
+      type: object
+    outputSchema:
+      $ref: '#/$defs/RegulatoryCaseReport'
   - name: context.get
     effect: read
     scope: context:read
@@ -489,6 +553,176 @@ tools:
     outputSchema:
       $ref: openapi.yaml#/components/schemas/Payable
 $defs:
+  RegulatoryCaseSummary:
+    additionalProperties: false
+    properties:
+      id:
+        format: uuid
+        type: string
+      authority:
+        enum:
+        - SRI
+        - SCVS
+        - MUNICIPIO
+        - OTRO
+        type: string
+      obligation:
+        type: string
+      year:
+        type: integer
+      periodLabel:
+        type: string
+      jurisdiction:
+        anyOf:
+        - type: string
+        - type: 'null'
+      status:
+        enum:
+        - PENDING
+        - FILED
+        type: string
+    required:
+    - id
+    - authority
+    - obligation
+    - year
+    - periodLabel
+    - jurisdiction
+    - status
+    type: object
+  RegulatoryCasePage:
+    additionalProperties: false
+    properties:
+      cases:
+        items:
+          $ref: '#/$defs/RegulatoryCaseSummary'
+        type: array
+      nextOffset:
+        anyOf:
+        - type: integer
+        - type: 'null'
+    required:
+    - cases
+    - nextOffset
+    type: object
+  RegulatoryDeclaredAmount:
+    additionalProperties: false
+    properties:
+      code:
+        maxLength: 32
+        minLength: 1
+        type: string
+      label:
+        maxLength: 240
+        minLength: 1
+        type: string
+      amount:
+        anyOf:
+        - type: number
+        - pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,16}|(?=[\d.]{1,19}0*$)\d{0,16}\.\d{0,2}0*$)
+          type: string
+      page:
+        maximum: 1000
+        minimum: 1
+        type: integer
+    required:
+    - code
+    - label
+    - amount
+    - page
+    type: object
+  RegulatoryPresentation:
+    additionalProperties: false
+    properties:
+      id:
+        format: uuid
+        type: string
+      version:
+        type: integer
+      filedOn:
+        format: date
+        type: string
+      declarationDocumentId:
+        format: uuid
+        type: string
+      receiptDocumentId:
+        format: uuid
+        type: string
+      supersedesId:
+        anyOf:
+        - format: uuid
+          type: string
+        - type: 'null'
+      amounts:
+        items:
+          $ref: '#/$defs/RegulatoryDeclaredAmount'
+        type: array
+    required:
+    - id
+    - version
+    - filedOn
+    - declarationDocumentId
+    - receiptDocumentId
+    - supersedesId
+    - amounts
+    type: object
+  RegulatorySource:
+    additionalProperties: false
+    properties:
+      id:
+        format: uuid
+        type: string
+      role:
+        enum:
+        - DECLARATION
+        - RECEIPT
+        - ANNEX
+        - PAYMENT
+        - COMMUNICATION
+        type: string
+      identityStatus:
+        enum:
+        - MATCHED
+        - UNREADABLE
+        type: string
+    required:
+    - id
+    - role
+    - identityStatus
+    type: object
+  RegulatoryCaseReport:
+    additionalProperties: false
+    properties:
+      case:
+        $ref: '#/$defs/RegulatoryCaseSummary'
+      documents:
+        items:
+          $ref: '#/$defs/RegulatorySource'
+        type: array
+      currentVersion:
+        anyOf:
+        - type: integer
+        - type: 'null'
+      presentation:
+        anyOf:
+        - $ref: '#/$defs/RegulatoryPresentation'
+        - type: 'null'
+      missing:
+        items:
+          enum:
+          - DECLARATION
+          - RECEIPT
+          - CONFIRMED_FILING
+          - CONFIRMED_AMOUNTS
+          type: string
+        type: array
+    required:
+    - case
+    - documents
+    - currentVersion
+    - presentation
+    - missing
+    type: object
   idempotencyKey:
     type: string
     minLength: 16
@@ -565,7 +799,30 @@ $defs:
         anyOf:
           - {$ref: "#/$defs/recordedTaxAmounts"}
           - {type: "null"}
-      filedAmounts: {type: "null"}
+      filedAmounts:
+        anyOf:
+          - {$ref: "#/$defs/filedTaxAmounts"}
+          - {type: "null"}
+  filedTaxAmounts:
+    type: object
+    additionalProperties: false
+    required: [caseId, version, filedOn, declarationDocumentId, fields]
+    properties:
+      caseId: {type: string, format: uuid}
+      version: {type: integer}
+      filedOn: {type: string, format: date}
+      declarationDocumentId: {type: string, format: uuid}
+      fields:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [code, label, amount, page]
+          properties:
+            code: {type: string}
+            label: {type: string}
+            amount: {type: string}
+            page: {type: integer, minimum: 1}
   classifiedPurchases:
     type: object
     additionalProperties: false

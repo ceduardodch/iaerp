@@ -1748,3 +1748,7 @@ Una IA nueva debe leer, en este orden:
 Antes de modificar codigo debe ejecutar `git status`, comprobar los servicios y
 no descartar cambios existentes. No debe crear ramas, hacer push, merge ni abrir
 PR sin autorizacion explicita.
+
+## 28 de noviembre de 2026 · Expedientes regulatorios
+
+Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](../.kiro/specs/expediente-regulatorio/avance-piloto.md) documentan las verificaciones pendientes para publicar.

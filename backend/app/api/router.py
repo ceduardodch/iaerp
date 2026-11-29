@@ -142,6 +142,7 @@ settings = get_settings()
 
 ALL_DEV_SCOPES = {
     "reports:read",
+    "regulatory:read",
     "context:read",
     "memberships:read",
     "service-accounts:read",

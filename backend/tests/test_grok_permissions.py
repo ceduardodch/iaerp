@@ -229,3 +229,23 @@ async def test_grok_token_is_accepted_on_mcp_and_rejected_on_rest_even_if_dual_a
     response = await client.get("/api/v1/context", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 403
     assert response.json()["detail"] == "Grok connector requires the MCP endpoint"
+
+
+@pytest.mark.parametrize("role", ["owner", "admin", "accountant", "auditor", "viewer"])
+async def test_regulatory_grant_is_dedicated_and_bounded_by_company(monkeypatch, role):
+    from app.core.grok_permissions import GROK_REGULATORY_SCOPE
+
+    monkeypatch.setattr(auth.settings, "AUTH_MODE", "oidc")
+    monkeypatch.setattr(auth.settings, "GROK_ANALYSIS_TENANT_IDS", frozenset({TENANT_A}))
+    await membership(TENANT_A, [role])
+    await membership(TENANT_B, [role])
+    async with SessionFactory() as session:
+        enabled = await auth.resolve_auth_context(grok_claims(scope=GROK_REGULATORY_SCOPE), session)
+        assert enabled.scopes == (set() if role == "viewer" else {"regulatory:read"})
+        other = await auth.resolve_auth_context(
+            grok_claims("tenant-b", scope=GROK_REGULATORY_SCOPE), session
+        )
+        assert not other.scopes
+        for grant in ("regulatory:read", GROK_TAX_SUMMARY_SCOPE, GROK_BUSINESS_ANALYSIS_SCOPE):
+            limited = await auth.resolve_auth_context(grok_claims(scope=grant), session)
+            assert "regulatory:read" not in limited.scopes
