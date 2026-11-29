@@ -203,3 +203,7 @@ aceptación SRI. Generar ZIP nuevo. Notificaciones y scripts fuera.
 ## 28 de noviembre de 2026 · Expedientes regulatorios
 
 Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](.kiro/specs/expediente-regulatorio/avance-piloto.md) documentan las verificaciones pendientes para publicar.
+
+### Expedientes regulatorios · nombres del explorador
+
+El explorador usa rutas canónicas para la jerarquía regulatoria e identificadores para expedientes y documentos. Guardar los nombres visibles por empresa permite cambiar las etiquetas sin modificar una presentación tributaria ni su evidencia.

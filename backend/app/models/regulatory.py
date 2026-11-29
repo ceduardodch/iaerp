@@ -30,6 +30,7 @@ class RegulatoryCase(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, Bas
             name="uq_reg_case_folder",
         ),
     )
+    display_name: Mapped[str | None] = mapped_column(String(160))
     tax_period_id: Mapped[uuid.UUID | None]
     authority: Mapped[str] = mapped_column(String(20))
     jurisdiction: Mapped[str] = mapped_column(String(120), default="")
@@ -55,6 +56,7 @@ class RegulatoryDocument(UUIDPrimaryKeyMixin, TenantEntityMixin, Base):
         UniqueConstraint("case_id", "role", "evidence_id", name="uq_reg_doc_role_file"),
     )
     case_id: Mapped[uuid.UUID]
+    display_name: Mapped[str | None] = mapped_column(String(160))
     evidence_id: Mapped[uuid.UUID]
     role: Mapped[str] = mapped_column(String(24))
     source_ruc: Mapped[str | None] = mapped_column(String(13))
@@ -106,3 +108,12 @@ class RegulatoryFiling(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, B
     declaration_document_id: Mapped[uuid.UUID]
     receipt_document_id: Mapped[uuid.UUID]
     amounts: Mapped[list[dict[str, object]]] = mapped_column(JSON)
+
+
+class RegulatoryFolderName(UUIDPrimaryKeyMixin, TenantEntityMixin, Base):
+    __tablename__ = "regulatory_folder_names"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "path", name="uq_reg_folder_name_path"),
+    )
+    path: Mapped[str] = mapped_column(String(2100))
+    name: Mapped[str] = mapped_column(String(160))

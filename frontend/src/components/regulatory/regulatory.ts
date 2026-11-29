@@ -66,3 +66,33 @@ export function save<T>(token: string, path: string, key: string, payload: FormD
     body: payload instanceof FormData ? payload : JSON.stringify(payload),
   })
 }
+
+export type NameTarget =
+  | { kind: 'folder'; path: string[] }
+  | { kind: 'case' | 'document'; id: string }
+
+export type NameIndex = {
+  folders: { path: string[]; name: string }[]
+  cases: { id: string; name: string }[]
+  documents: { id: string; name: string }[]
+}
+
+export function displayNames(index?: NameIndex) {
+  const folders = new Map(index?.folders?.map(f => [JSON.stringify(f.path), f.name]))
+  const cases = new Map(index?.cases?.map(c => [c.id, c.name]))
+  const documents = new Map(index?.documents?.map(d => [d.id, d.name]))
+  return {
+    folder(path: string[]) {
+      return folders.get(JSON.stringify(path))
+        ?? (path.length === 1 ? authorityLabels[path[0] as Authority] : path[path.length - 1] ?? '')
+    },
+    case(row: CaseEntry) { return cases.get(row.id) ?? row.periodLabel },
+    document(doc: DocumentEntry) { return documents.get(doc.id) ?? doc.filename },
+  }
+}
+
+export type DisplayNames = ReturnType<typeof displayNames>
+
+export function folderPath(row: CaseEntry): string[] {
+  return [row.authority, ...(row.jurisdiction ? [row.jurisdiction] : []), row.obligation, String(row.year)]
+}

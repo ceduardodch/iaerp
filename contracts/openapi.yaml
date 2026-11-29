@@ -2149,6 +2149,73 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExpenseRecognitionRule"
+  /regulatory/names:
+    get:
+      tags:
+      - regulatory
+      summary: List Names
+      operationId: list_names_regulatory_names_get
+      security:
+      - oauth2:
+        - tax:read
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegulatoryNames'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - regulatory
+      summary: Rename
+      operationId: rename_regulatory_names_put
+      security:
+      - oauth2:
+        - tax:write
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/FolderRename'
+              - $ref: '#/components/schemas/ItemRename'
+              title: Data
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegulatoryName'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /regulatory/cases:
     get:
       tags:
@@ -2614,6 +2681,132 @@ components:
       - year
       - periodLabel
       title: CaseCreate
+    RegulatoryName:
+      properties:
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Name
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      title: RegulatoryName
+    FolderName:
+      properties:
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Name
+        path:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+          type: array
+          maxItems: 4
+          minItems: 1
+          title: Path
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - path
+      title: FolderName
+    ItemName:
+      properties:
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - id
+      title: ItemName
+    FolderRename:
+      properties:
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Name
+        path:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+          type: array
+          maxItems: 4
+          minItems: 1
+          title: Path
+        kind:
+          type: string
+          const: folder
+          title: Kind
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - path
+      - kind
+      title: FolderRename
+    ItemRename:
+      properties:
+        name:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Name
+        id:
+          type: string
+          format: uuid
+          title: Id
+        kind:
+          type: string
+          enum:
+          - case
+          - document
+          title: Kind
+      additionalProperties: false
+      type: object
+      required:
+      - name
+      - id
+      - kind
+      title: ItemRename
+    RegulatoryNames:
+      properties:
+        folders:
+          items:
+            $ref: '#/components/schemas/FolderName'
+          type: array
+          title: Folders
+        cases:
+          items:
+            $ref: '#/components/schemas/ItemName'
+          type: array
+          title: Cases
+        documents:
+          items:
+            $ref: '#/components/schemas/ItemName'
+          type: array
+          title: Documents
+      additionalProperties: false
+      type: object
+      required:
+      - folders
+      - cases
+      - documents
+      title: RegulatoryNames
     CaseDetail:
       properties:
         taxPeriodId:

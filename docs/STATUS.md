@@ -1752,3 +1752,7 @@ PR sin autorizacion explicita.
 ## 28 de noviembre de 2026 · Expedientes regulatorios
 
 Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](../.kiro/specs/expediente-regulatorio/avance-piloto.md) documentan las verificaciones pendientes para publicar.
+
+### Explorador de expedientes y nombres visibles
+
+Las cuatro carpetas de organismos están disponibles desde el inicio en cada empresa. El explorador admite nombres personalizados por empresa para carpetas, expedientes y archivos. Al descargar un PDF renombrado, IAERP firma la descarga con su nombre visible. Las declaraciones, los acuses y los casilleros siguen asociados a los mismos documentos y versiones.

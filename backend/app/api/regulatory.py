@@ -31,19 +31,23 @@ from app.schemas.regulatory import (
     DocumentRole,
     FilingCreate,
     FilingRead,
+    FolderRename,
+    ItemRename,
+    RegulatoryName,
+    RegulatoryNames,
 )
-from app.services import regulatory
+from app.services import regulatory, regulatory_names
 from app.services.tax import evidence
 from app.services.unit_of_work import append_audit, execute_idempotent
 
-router = APIRouter(prefix="/regulatory/cases", tags=["regulatory"])
+router = APIRouter(prefix="/regulatory", tags=["regulatory"])
 Session = Annotated[AsyncSession, Depends(get_session)]
 Reader = Annotated[AuthContext, Depends(require_scopes("tax:read"))]
 Writer = Annotated[AuthContext, Depends(require_scopes("tax:write"))]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=16, max_length=128)]
 
 
-@router.get("", response_model=list[CaseRead])
+@router.get("/cases", response_model=list[CaseRead])
 async def list_cases(
     session: Session,
     context: Reader,
@@ -58,12 +62,12 @@ async def list_cases(
     )
 
 
-@router.get("/{case_id}", response_model=CaseDetail)
+@router.get("/cases/{case_id}", response_model=CaseDetail)
 async def get_case(case_id: uuid.UUID, session: Session, context: Reader) -> CaseDetail:
     return await regulatory.get_case(session, context, case_id)
 
 
-@router.post("", response_model=CaseRead, status_code=201)
+@router.post("/cases", response_model=CaseRead, status_code=201)
 async def post_case(
     data: CaseCreate, session: Session, context: Writer, key: Key
 ) -> dict[str, object]:
@@ -83,7 +87,7 @@ async def post_case(
     )
 
 
-@router.post("/{case_id}/documents", response_model=DocumentRead, status_code=201)
+@router.post("/cases/{case_id}/documents", response_model=DocumentRead, status_code=201)
 async def post_document(
     case_id: uuid.UUID,
     session: Session,
@@ -129,7 +133,7 @@ async def post_document(
     )
 
 
-@router.get("/{case_id}/documents/{document_id}/download")
+@router.get("/cases/{case_id}/documents/{document_id}/download")
 async def download(
     case_id: uuid.UUID,
     document_id: uuid.UUID,
@@ -143,16 +147,22 @@ async def download(
         await session.scalar(
             select(Tenant.id).where(Tenant.id == context.tenant_id).with_for_update()
         )
-        eid = await session.scalar(
-            select(RegulatoryDocument.evidence_id).where(
+        result = await session.execute(
+            select(RegulatoryDocument.evidence_id, RegulatoryDocument.display_name).where(
                 RegulatoryDocument.tenant_id == context.tenant_id,
                 RegulatoryDocument.case_id == case_id,
                 RegulatoryDocument.id == document_id,
             )
         )
-        if eid is None:
+        document = result.one_or_none()
+        if document is None:
             raise HTTPException(404, "Documento no encontrado.")
-        url = await evidence.download_url(session, context, evidence_id=eid)
+        filename = document.display_name
+        if filename and not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+        url = await evidence.download_url(
+            session, context, evidence_id=document.evidence_id, download_filename=filename
+        )
         request_id = str(uuid.uuid4())
         await append_audit(
             session,
@@ -168,7 +178,7 @@ async def download(
     return {"url": url}
 
 
-@router.post("/{case_id}/filings", response_model=FilingRead, status_code=201)
+@router.post("/cases/{case_id}/filings", response_model=FilingRead, status_code=201)
 async def post_filing(
     case_id: uuid.UUID, data: FilingCreate, session: Session, context: Writer, key: Key
 ) -> dict[str, object]:
@@ -185,4 +195,32 @@ async def post_filing(
         action="regulatory.filing.registered",
         entity_type="regulatory_filing",
         callback=register,
+    )
+
+
+@router.get("/names", response_model=RegulatoryNames)
+async def list_names(session: Session, context: Reader) -> RegulatoryNames:
+    return await regulatory_names.list_names(session, context.tenant_id)
+
+
+@router.put("/names", response_model=RegulatoryName)
+async def rename(
+    data: FolderRename | ItemRename, session: Session, context: Writer, key: Key
+) -> dict[str, object]:
+    async def apply() -> tuple[str, dict[str, object]]:
+        if isinstance(data, FolderRename):
+            entity = await regulatory_names.rename_folder(session, context.tenant_id, data)
+        else:
+            entity = await regulatory_names.rename_item(session, context.tenant_id, data)
+        return entity, {"name": data.name}
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="regulatory.rename",
+        idempotency_key=key,
+        request_payload=data.model_dump(mode="json"),
+        action="regulatory.renamed",
+        entity_type="regulatory_" + data.kind,
+        callback=apply,
     )

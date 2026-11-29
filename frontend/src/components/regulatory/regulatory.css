@@ -1,5 +1,51 @@
-.regulatory-page { display: grid; gap: 1rem; }
-.regulatory-folders, .regulatory-path { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.regulatory-folders button { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; }
-.regulatory-fields { display: grid; gap: .75rem; min-width: 0; }
-.regulatory-filing + .regulatory-filing { margin-top: 1.5rem; border-top: 1px solid var(--border); }
+.regulatory-page { display: grid; gap: 1rem; min-width: 0; }
+.regulatory-page .erp-page-actions > button { display: inline-flex; align-items: center; gap: .45rem; }
+.regulatory-path ol, .regulatory-folders { list-style: none; margin: 0; padding: 0; }
+.regulatory-path ol, .regulatory-path li, .regulatory-path strong, .regulatory-path button { display: flex; flex-wrap: wrap; align-items: center; }
+.regulatory-path ol { gap: .2rem; }
+.regulatory-path li { min-width: 0; max-width: 100%; gap: .2rem; color: var(--muted); }
+.regulatory-path strong, .regulatory-path button { gap: .45rem; padding: .35rem .5rem; overflow-wrap: anywhere; }
+.regulatory-path strong { color: var(--ink); }
+.regulatory-path button { background: transparent; border: 0; border-radius: .4rem; color: var(--forest); }
+.regulatory-path button:hover { background: var(--surface-inset); text-decoration: underline; }
+.regulatory-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .8rem; }
+.regulatory-folder-tile {
+  --folder-back: #b87819; --folder-front: #f0bd52; --folder-edge: #e8a63c;
+  position: relative; min-width: 0; isolation: isolate; border: 1px solid var(--line);
+  border-radius: .8rem; background: var(--surface-card);
+}
+.regulatory-folder-tile[data-authority="SCVS"] { --folder-back: #247669; --folder-front: #76c3aa; --folder-edge: #58af96; }
+.regulatory-folder-tile[data-authority="MUNICIPIO"] { --folder-back: #3e71a2; --folder-front: #8ebde6; --folder-edge: #71a9da; }
+.regulatory-folder-tile[data-authority="OTRO"] { --folder-back: #725e9d; --folder-front: #b8a5d9; --folder-edge: #a893cc; }
+.regulatory-folder-tile:hover, .regulatory-folder-tile:focus-within { border-color: var(--folder-back); }
+.regulatory-open-folder {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .2rem;
+  text-align: left; width: 100%; height: 100%; min-height: 8.4rem; padding: 1rem;
+  background: transparent; color: var(--ink); border: none; border-radius: inherit;
+}
+.regulatory-folder-graphic { display: block; position: relative; width: 52px; height: 39px; margin: .15rem 0 .55rem; }
+.regulatory-folder-graphic::before, .regulatory-folder-graphic::after, .regulatory-folder-graphic i { content: ''; position: absolute; }
+.regulatory-folder-graphic::before { inset: 0 0 2px; background: var(--folder-back); clip-path: polygon(0 0,36% 0,48% 17%,100% 17%,100% 100%,0 100%); border-radius: 4px; }
+.regulatory-folder-graphic i { inset: 11px 4px 4px; background: #fff9ec; transform: rotate(-4deg); border-radius: 2px; }
+.regulatory-folder-graphic::after { inset: 14px -1px 0; border-radius: 3px 3px 5px 5px; background: linear-gradient(145deg,var(--folder-front),var(--folder-edge)); transform: skewX(-4deg); box-shadow: 0 2px 2px #0001; }
+.regulatory-tile-name { font-weight: 650; overflow-wrap: anywhere; line-height: 1.3; }
+.regulatory-tile-count { font-size: .8rem; color: var(--muted); }
+.regulatory-rename-button.erp-button { min-width: 40px; min-height: 40px; padding: .4rem; background: transparent; border-color: transparent; color: var(--text-secondary); }
+.regulatory-rename-button.erp-button:hover { color: var(--forest); background: var(--surface-inset); }
+.regulatory-folder-tile > .regulatory-rename-button { position: absolute; right: .3rem; top: .3rem; }
+.regulatory-entry-name, .regulatory-file-name, .regulatory-file-actions { display: inline-flex; align-items: center; gap: .5rem; }
+.regulatory-entry-name > svg { color: #9d7225; fill: #f3cf80; flex: none; }
+.regulatory-entry-name button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.regulatory-file-name { overflow-wrap: anywhere; }
+.regulatory-file-name small { display: block; color: var(--muted); font-size: .78rem; }
+.regulatory-pdf-icon { display: grid; place-items: center; flex: none; border-radius: .4rem; padding: .4rem; color: #9d472e; background: #fbefe9; }
+.regulatory-empty { text-align: center; color: var(--muted); }
+.regulatory-fields, .regulatory-rename-form, .regulatory-rename-form label { display: grid; gap: .75rem; min-width: 0; }
+.regulatory-rename-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.regulatory-filing + .regulatory-filing { margin-top: 1.5rem; border-top: 1px solid var(--line); }
+.regulatory-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 600px) {
+  .regulatory-folders { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+  .regulatory-open-folder { min-height: 8.4rem; padding: .8rem; }
+  .regulatory-rename-button.erp-button { min-width: 44px; min-height: 44px; }
+}

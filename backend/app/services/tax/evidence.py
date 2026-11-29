@@ -175,6 +175,7 @@ async def download_url(
     context: AuthContext,
     *,
     evidence_id: uuid.UUID,
+    download_filename: str | None = None,
 ) -> str:
     """URL temporal para descargar el archivo original (bucket privado)."""
     evidence = await session.scalar(
@@ -185,6 +186,11 @@ async def download_url(
     )
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence not found")
+    if download_filename:
+        return await storage.generate_presigned_download_url(
+            object_key=evidence.object_key, file_name=download_filename,
+            content_type=_CONTENT_TYPES[evidence.file_type],
+        )
     return await storage.generate_presigned_download_url(object_key=evidence.object_key)
 
 
