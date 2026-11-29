@@ -156,13 +156,34 @@ async def test_substitution_keeps_original_amount_and_requires_current_predecess
         filing_url, json=replacement | {"reference": "QA-003"}, headers=mutation(token)
     )
     assert stale.status_code == 409
+    third = replacement | {
+        "supersedesId": newer.json()["id"],
+        "reference": "QA-IVA-003",
+        "declarationDocumentId": (
+            await attach(client, token, case["id"], "DECLARATION", "tercera.pdf")
+        )["id"],
+        "receiptDocumentId": (await attach(client, token, case["id"], "RECEIPT", "acuse-3.pdf"))[
+            "id"
+        ],
+    }
+    relabelled = await attach(client, token, case["id"], "RECEIPT", "original.pdf")
+    assert relabelled["id"] != decl["id"] and relabelled["evidenceId"] == decl["evidenceId"]
+    for reuse in (
+        {"declarationDocumentId": decl["id"]},
+        {"receiptDocumentId": receipt["id"]},
+        {"receiptDocumentId": relabelled["id"]},
+    ):
+        rejected = await client.post(filing_url, json=third | reuse, headers=mutation(token))
+        assert rejected.status_code == 409, rejected.text
+    accepted = await client.post(filing_url, json=third, headers=mutation(token))
+    assert accepted.status_code == 201 and accepted.json()["version"] == 3, accepted.text
     detail = await client.get(detail_url, headers=auth(token))
     assert detail.status_code == 200
     assert detail.json()["status"] == "FILED"
     versions = sorted(detail.json()["filings"], key=lambda entry: entry["version"])
-    assert [entry["version"] for entry in versions] == [1, 2]
+    assert [entry["version"] for entry in versions] == [1, 2, 3]
     assert versions[1]["supersedesId"] == versions[0]["id"]
-    assert [Decimal(entry["amounts"][0]["amount"]) for entry in versions] == [120, 0]
+    assert [Decimal(entry["amounts"][0]["amount"]) for entry in versions] == [120, 0, 0]
 
 
 @pytest.mark.parametrize(

@@ -294,11 +294,6 @@ async def register_filing(
         )
     ):
         raise HTTPException(409, "La referencia oficial ya existe en este expediente.")
-    if latest and (
-        data.declaration_document_id == latest.declaration_document_id
-        or data.receipt_document_id == latest.receipt_document_id
-    ):
-        raise HTTPException(409, "Adjunta la declaración sustitutiva y su propio acuse.")
     if latest and data.filed_on < latest.filed_on:
         raise HTTPException(422, "Una sustitutiva no puede preceder al original.")
     document_ids = (data.declaration_document_id, data.receipt_document_id)
@@ -319,6 +314,26 @@ async def register_filing(
             raise HTTPException(422, "Verifica el RUC en el documento fuente antes de confirmar.")
     if docs[data.declaration_document_id].evidence_id == docs[data.receipt_document_id].evidence_id:
         raise HTTPException(422, "Se requieren dos archivos distintos para declaración y acuse.")
+    # Cada evidencia identifica una huella SHA-256 por empresa, incluso al cambiar de rol.
+    if latest and await session.scalar(
+        select(RegulatoryFiling.id)
+        .join(
+            RegulatoryDocument,
+            or_(
+                RegulatoryDocument.id == RegulatoryFiling.declaration_document_id,
+                RegulatoryDocument.id == RegulatoryFiling.receipt_document_id,
+            ),
+        )
+        .where(
+            RegulatoryFiling.tenant_id == context.tenant_id,
+            RegulatoryFiling.case_id == case_id,
+            RegulatoryDocument.tenant_id == context.tenant_id,
+            RegulatoryDocument.case_id == case_id,
+            RegulatoryDocument.evidence_id.in_([doc.evidence_id for doc in docs.values()]),
+        )
+        .limit(1)
+    ):
+        raise HTTPException(409, "La declaración y el acuse deben ser nuevos para esta versión.")
     if any(v.page > (docs[data.declaration_document_id].page_count or 0) for v in data.amounts):
         raise HTTPException(422, "La página del casillero no existe en la declaración.")
     row = RegulatoryFiling(

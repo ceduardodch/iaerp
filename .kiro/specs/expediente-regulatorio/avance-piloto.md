@@ -14,3 +14,7 @@ La entrada en IAERP es **Operaciones → Expedientes regulatorios** una vez desp
 Para publicar todavía se requiere validar la migración y concurrencia en PostgreSQL, ejecutar la navegación en un navegador de CI, cotejar el primer expediente con contabilidad y verificar el acceso delegado desde Grok en el entorno desplegado. La verificación del RUC del piloto requiere un PDF con texto legible. Las pruebas usaron datos sintéticos.
 
 Suite completa del backend: 1.080 aprobadas, 43 omitidas y dos fallos reproducidos también en la versión base, en la comprobación de salud de dependencias y en la identificación duplicada de nómina.
+
+## Validación en el PR 118
+
+En el primer corte del PR, GitHub Actions validó las migraciones PostgreSQL, la autenticación OIDC y la pila completa. Con PostgreSQL y Redis activos la suite del backend aprobó 1.095 pruebas y omitió 30. Chromium aprobó 434 pruebas, incluidas las cuatro de expedientes en escritorio y móvil. Cursor señaló la posible reutilización de documentos de una versión anterior al registrar una tercera presentación. El cambio correctivo requiere repetir CI antes de publicar.
