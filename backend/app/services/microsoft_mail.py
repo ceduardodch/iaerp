@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import secrets
 import uuid
@@ -162,10 +163,17 @@ def _graph_url(value: str) -> str:
     return value
 
 
-async def microsoft_authorization_url(context: AuthContext) -> str:
+def _browser_nonce_hash(nonce: str) -> str:
+    if not 32 <= len(nonce) <= 128:
+        raise HTTPException(400, "Microsoft OAuth browser proof is invalid")
+    return hashlib.sha256(("microsoft365:" + nonce).encode()).hexdigest()
+
+
+async def microsoft_authorization_url(context: AuthContext, *, browser_nonce: str) -> str:
     authority = _authority()
     if context.actor_type != "USER" or "communications:write" not in context.scopes:
         raise HTTPException(403, "A user with communication permission must connect Microsoft 365")
+    browser_nonce_hash = _browser_nonce_hash(browser_nonce)
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = (
@@ -183,6 +191,7 @@ async def microsoft_authorization_url(context: AuthContext) -> str:
                     "roles": sorted(context.roles),
                     "scopes": sorted(context.scopes),
                     "verifier": verifier,
+                    "browser_nonce_hash": browser_nonce_hash,
                 }
             ),
         )
@@ -245,21 +254,46 @@ async def _callback_context(session: AsyncSession, payload: dict[str, Any]) -> A
     )
 
 
-async def complete_microsoft_oauth(session: AsyncSession, *, state: str, code: str) -> None:
+async def complete_microsoft_oauth(
+    session: AsyncSession,
+    *,
+    state: str,
+    code: str,
+    browser_nonce: str | None,
+) -> None:
+    # State and PKCE bind the response to the authorization request, but do not
+    # prove it returned to the browser that began that request. Check a separate
+    # secret before consuming state or contacting Microsoft so a shared URL cannot
+    # attach another person's mailbox to the initiating IAERP actor.
+    if browser_nonce is None:
+        raise HTTPException(400, "Microsoft OAuth must return to the browser that started it")
+    browser_nonce_hash = _browser_nonce_hash(browser_nonce)
     authority = _authority()
     redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
-        raw = await redis.getdel(f"iaerp:microsoft-oauth:{state}")
+        key = f"iaerp:microsoft-oauth:{state}"
+        raw = await redis.get(key)
+        if raw is None:
+            raise HTTPException(400, "Microsoft OAuth state is invalid or expired")
+        try:
+            payload = json.loads(raw)
+            if not isinstance(payload, dict) or not isinstance(payload.get("verifier"), str):
+                raise ValueError
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, "Microsoft OAuth state is invalid") from exc
+        expected_hash = payload.get("browser_nonce_hash")
+        if not isinstance(expected_hash, str) or not hmac.compare_digest(
+            expected_hash,
+            browser_nonce_hash,
+        ):
+            raise HTTPException(400, "Microsoft OAuth must return to the browser that started it")
+        # Missing or wrong browser proofs never consume a legitimate pending flow.
+        # A matching flow remains single-use even under concurrent callbacks.
+        consumed = await redis.getdel(key)
+        if consumed is None or consumed != raw:
+            raise HTTPException(400, "Microsoft OAuth state is invalid or expired")
     finally:
         await redis.aclose()
-    if raw is None:
-        raise HTTPException(400, "Microsoft OAuth state is invalid or expired")
-    try:
-        payload = json.loads(raw)
-        if not isinstance(payload, dict) or not isinstance(payload.get("verifier"), str):
-            raise ValueError
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(400, "Microsoft OAuth state is invalid") from exc
     context = await _callback_context(session, payload)
     secret = settings.MICROSOFT_CLIENT_SECRET
     if secret is None:

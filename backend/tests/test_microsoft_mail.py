@@ -30,6 +30,7 @@ from tests.conftest import TENANT_A, TENANT_B, USER_A, USER_B
 DIRECTORY = uuid.UUID("c3333333-3333-4333-8333-333333333333")
 CONNECTION = uuid.UUID("d4444444-4444-4444-8444-444444444444")
 SCOPES = "User.Read Mail.ReadWrite Mail.Send"
+BROWSER_NONCE = "synthetic-browser-proof-" + "a" * 32
 MAILBOX = uuid.uuid5(uuid.NAMESPACE_URL, str(DIRECTORY) + ":microsoft-user-a")
 
 
@@ -66,6 +67,9 @@ def redis_state(monkeypatch):
 
         async def setex(self, key, ttl, value):
             self.values[key], self.ttl[key] = value, ttl
+
+        async def get(self, key):
+            return self.values.get(key)
 
         async def getdel(self, key):
             return self.values.pop(key, None)
@@ -113,7 +117,7 @@ def response(request, status=200, **payload):
 
 @pytest.mark.asyncio
 async def test_authorization_pkce_scope_actor_and_single_use_state(redis_state):
-    url = await mail.microsoft_authorization_url(context())
+    url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
     parsed = urlsplit(url)
     query = parse_qs(parsed.query)
     assert parsed.netloc == "login.microsoftonline.com"
@@ -133,17 +137,21 @@ async def test_authorization_pkce_scope_actor_and_single_use_state(redis_state):
     assert query["code_challenge_method"] == ["S256"]
     assert "synthetic-secret" not in url
     with pytest.raises(HTTPException) as exc:
-        await mail.microsoft_authorization_url(replace(context(), actor_type="SERVICE_ACCOUNT"))
+        await mail.microsoft_authorization_url(
+            replace(context(), actor_type="SERVICE_ACCOUNT"), browser_nonce=BROWSER_NONCE
+        )
     assert exc.value.status_code == 403
     with pytest.raises(HTTPException):
-        await mail.microsoft_authorization_url(replace(context(), scopes=frozenset()))
+        await mail.microsoft_authorization_url(
+            replace(context(), scopes=frozenset()), browser_nonce=BROWSER_NONCE
+        )
 
 
 @pytest.mark.asyncio
 async def test_callback_encrypts_switches_only_own_actor_and_rejects_replay(
     monkeypatch, redis_state
 ):
-    url = await mail.microsoft_authorization_url(context())
+    url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
     state = parse_qs(urlsplit(url).query)["state"][0]
     captured = []
 
@@ -172,7 +180,9 @@ async def test_callback_encrypts_switches_only_own_actor_and_rejects_replay(
                 )
             )
         await session.commit()
-        await mail.complete_microsoft_oauth(session, state=state, code="synthetic-code")
+        await mail.complete_microsoft_oauth(
+            session, state=state, code="synthetic-code", browser_nonce=BROWSER_NONCE
+        )
         await session.commit()
         ms = await mail.integration_for_actor(session, context())
         assert ms.email == "mailbox@example.test"
@@ -191,7 +201,9 @@ async def test_callback_encrypts_switches_only_own_actor_and_rejects_replay(
         assert audit.action == "communications.microsoft.connect"
         assert "new-access" not in json.dumps(audit.details)
         with pytest.raises(HTTPException) as exc:
-            await mail.complete_microsoft_oauth(session, state=state, code="synthetic-code")
+            await mail.complete_microsoft_oauth(
+                session, state=state, code="synthetic-code", browser_nonce=BROWSER_NONCE
+            )
         assert exc.value.status_code == 400
         assert len(captured) == 2
 
@@ -201,7 +213,7 @@ async def test_callback_encrypts_switches_only_own_actor_and_rejects_replay(
 async def test_callback_revalidates_membership_and_scopes_before_storing(
     monkeypatch, redis_state, mutation
 ):
-    url = await mail.microsoft_authorization_url(context())
+    url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
     state = parse_qs(urlsplit(url).query)["state"][0]
     calls = []
 
@@ -223,7 +235,9 @@ async def test_callback_revalidates_membership_and_scopes_before_storing(
                 membership.roles = ["viewer"]
             await session.commit()
         with pytest.raises(HTTPException) as exc:
-            await mail.complete_microsoft_oauth(session, state=state, code="code")
+            await mail.complete_microsoft_oauth(
+                session, state=state, code="code", browser_nonce=BROWSER_NONCE
+            )
         assert exc.value.status_code == (422 if mutation == "missing_scope" else 403)
         assert len(calls) == (1 if mutation == "missing_scope" else 0)
         assert await mail.integration_for_actor(session, context()) is None
@@ -487,9 +501,11 @@ async def test_reconsent_keeps_mailbox_ids_and_cursor_but_invalidates_previews(
         await session.commit()
         before_sender = await mail.configured_sender(session, context())
         before_namespace = mail._mailbox_id(entity)
-        url = await mail.microsoft_authorization_url(context())
+        url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
         state = parse_qs(urlsplit(url).query)["state"][0]
-        await mail.complete_microsoft_oauth(session, state=state, code="same-mailbox")
+        await mail.complete_microsoft_oauth(
+            session, state=state, code="same-mailbox", browser_nonce=BROWSER_NONCE
+        )
         await session.commit()
         same = await mail.integration_for_actor(session, context())
         assert mail._mailbox_id(same) == before_namespace
@@ -498,9 +514,11 @@ async def test_reconsent_keeps_mailbox_ids_and_cursor_but_invalidates_previews(
             before_sender.connection_fingerprint
         )
         current_remote["id"] = "another-mailbox"
-        url = await mail.microsoft_authorization_url(context())
+        url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
         state = parse_qs(urlsplit(url).query)["state"][0]
-        await mail.complete_microsoft_oauth(session, state=state, code="different-mailbox")
+        await mail.complete_microsoft_oauth(
+            session, state=state, code="different-mailbox", browser_nonce=BROWSER_NONCE
+        )
         changed = await mail.integration_for_actor(session, context())
         assert mail._mailbox_id(changed) != before_namespace
         assert changed.last_sync_at is None
@@ -724,9 +742,11 @@ async def test_oauth_sets_scheduler_route_only_for_its_tenant_and_disconnect_kee
             )
         )
         await session.commit()
-        url = await mail.microsoft_authorization_url(context())
+        url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
         state = parse_qs(urlsplit(url).query)["state"][0]
-        await mail.complete_microsoft_oauth(session, state=state, code="route-a")
+        await mail.complete_microsoft_oauth(
+            session, state=state, code="route-a", browser_nonce=BROWSER_NONCE
+        )
         await session.commit()
         route_a = await session.get(EmailRoutingPolicy, TENANT_A)
         route_b = await session.get(EmailRoutingPolicy, TENANT_B)
@@ -891,3 +911,104 @@ async def test_scheduler_reloads_revoked_roles_from_an_existing_identity_map(mon
             )
         assert "cannot send collection reminders" in exc.value.detail
         assert not calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proof", [None, "other-browser-proof-0123456789abcdef", "short"])
+async def test_browser_proof_missing_or_wrong_never_consumes_state_or_calls_graph(
+    monkeypatch,
+    redis_state,
+    proof,
+):
+    url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    key = "iaerp:microsoft-oauth:" + state
+    before = redis_state.values[key]
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise AssertionError("A browser without the proof must never reach Microsoft")
+
+    async def forbidden_context(*args, **kwargs):
+        pytest.fail("Browser binding must be checked before local identity or database writes")
+
+    graph_mock(monkeypatch, handler)
+    monkeypatch.setattr(mail, "_callback_context", forbidden_context)
+    async with SessionFactory() as session:
+        with pytest.raises(HTTPException) as exc:
+            await mail.complete_microsoft_oauth(
+                session,
+                state=state,
+                code="synthetic-code",
+                browser_nonce=proof,
+            )
+        assert exc.value.status_code == 400
+    assert redis_state.values[key] == before
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_browser_nonce_stays_secret_and_cannot_complete_another_flow(
+    monkeypatch, redis_state
+):
+    nonce_a = "synthetic-browser-a-proof-" + "a" * 32
+    nonce_b = "synthetic-browser-b-proof-" + "b" * 32
+    url_a = await mail.microsoft_authorization_url(context(), browser_nonce=nonce_a)
+    url_b = await mail.microsoft_authorization_url(context(), browser_nonce=nonce_b)
+    state_a = parse_qs(urlsplit(url_a).query)["state"][0]
+    state_b = parse_qs(urlsplit(url_b).query)["state"][0]
+    assert state_a != state_b
+    for state, nonce, url in ((state_a, nonce_a, url_a), (state_b, nonce_b, url_b)):
+        stored = redis_state.values["iaerp:microsoft-oauth:" + state]
+        payload = json.loads(stored)
+        assert nonce not in url and nonce not in stored
+        assert (
+            payload["browser_nonce_hash"]
+            == hashlib.sha256(("microsoft365:" + nonce).encode()).hexdigest()
+        )
+        assert redis_state.ttl["iaerp:microsoft-oauth:" + state] == 600
+
+    def handler(request):
+        pytest.fail("Proof from another flow must not contact Graph")
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as session:
+        with pytest.raises(HTTPException) as exc:
+            await mail.complete_microsoft_oauth(
+                session,
+                state=state_a,
+                code="synthetic-code",
+                browser_nonce=nonce_b,
+            )
+        assert exc.value.status_code == 400
+    assert "iaerp:microsoft-oauth:" + state_a in redis_state.values
+    assert "iaerp:microsoft-oauth:" + state_b in redis_state.values
+
+
+@pytest.mark.asyncio
+async def test_legacy_unbound_state_is_rejected_without_consuming_or_contacting_graph(
+    monkeypatch,
+    redis_state,
+):
+    url = await mail.microsoft_authorization_url(context(), browser_nonce=BROWSER_NONCE)
+    state = parse_qs(urlsplit(url).query)["state"][0]
+    key = "iaerp:microsoft-oauth:" + state
+    payload = json.loads(redis_state.values[key])
+    del payload["browser_nonce_hash"]
+    redis_state.values[key] = json.dumps(payload)
+
+    def handler(request):
+        pytest.fail("Legacy unbound OAuth state must not contact Graph")
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as session:
+        with pytest.raises(HTTPException) as exc:
+            await mail.complete_microsoft_oauth(
+                session,
+                state=state,
+                code="synthetic-code",
+                browser_nonce=BROWSER_NONCE,
+            )
+        assert exc.value.status_code == 400
+    assert key in redis_state.values

@@ -219,9 +219,10 @@ async def test_service_account_cannot_manage_personal_mailbox(client, path, meth
 async def test_authorize_user_endpoint_does_not_accept_client_tenant(client, monkeypatch):
     seen = []
 
-    async def authorize(context):
+    async def authorize(context, *, browser_nonce):
+        assert len(browser_nonce) >= 32
         seen.append(context)
-        return "https://login.microsoftonline.com/synthetic/authorize"
+        return "https://login.microsoftonline.com/synthetic/authorize?state=qa-browser-state-0001"
 
     monkeypatch.setattr(microsoft_mail, "microsoft_authorization_url", authorize)
     token = await token_for(client, "a@iaerp.local", TENANT_A, ["communications:write"])

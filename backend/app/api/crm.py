@@ -1,11 +1,23 @@
 import hashlib
 import json
+import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,27 +94,81 @@ async def post_google_authorize(
     )
 
 
+def _microsoft_oauth_cookie(state: str) -> tuple[str, bool]:
+    secure = urlsplit(microsoft_mail.settings.MICROSOFT_OAUTH_REDIRECT_URI or "").scheme == "https"
+    prefix = "__Host-" if secure else ""
+    # Never interpolate untrusted state directly into an HTTP header. In HTTPS
+    # the __Host- prefix also forbids Domain and requires Secure + Path=/.
+    name = prefix + "iaerp_ms_oauth_" + hashlib.sha256(state.encode()).hexdigest()[:24]
+    return name, secure
+
+
+def _clear_microsoft_oauth_cookie(response: Response, state: str) -> None:
+    name, secure = _microsoft_oauth_cookie(state)
+    response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="lax")
+
+
 @router.post("/integrations/microsoft/authorize", response_model=GoogleAuthorizationRead)
 async def post_microsoft_authorize(
+    response: Response,
     context: Annotated[AuthContext, Depends(require_scopes("communications:write"))],
 ) -> GoogleAuthorizationRead:
-    return GoogleAuthorizationRead(
-        authorization_url=await microsoft_mail.microsoft_authorization_url(context)
+    response.headers["Cache-Control"] = "no-store"
+    nonce = secrets.token_urlsafe(32)
+    authorization_url = await microsoft_mail.microsoft_authorization_url(
+        context,
+        browser_nonce=nonce,
     )
+    states = parse_qs(urlsplit(authorization_url).query).get("state", [])
+    if len(states) != 1 or not 16 <= len(states[0]) <= 256:
+        raise HTTPException(502, "Microsoft 365 returned an invalid authorization flow")
+    name, secure = _microsoft_oauth_cookie(states[0])
+    response.set_cookie(
+        name,
+        nonce,
+        max_age=600,
+        path="/",
+        secure=secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return GoogleAuthorizationRead(authorization_url=authorization_url)
 
 
 @router.get("/integrations/microsoft/callback", include_in_schema=False)
 async def get_microsoft_callback(
+    request: Request,
     session: Session,
     state: str = Query(min_length=16, max_length=256),
     code: str | None = Query(default=None, min_length=1, max_length=8192),
     error: str | None = Query(default=None, max_length=200),
 ) -> RedirectResponse:
-    if error or code is None:
-        raise HTTPException(400, "No se autorizó Microsoft 365. Vuelve a conectar tu cuenta.")
-    await microsoft_mail.complete_microsoft_oauth(session, state=state, code=code)
-    await session.commit()
-    return RedirectResponse(url="/?integration=microsoft-connected#empresa")
+    try:
+        if error or code is None:
+            raise HTTPException(400, "No se autorizó Microsoft 365. Vuelve a conectar tu cuenta.")
+        name, _ = _microsoft_oauth_cookie(state)
+        await microsoft_mail.complete_microsoft_oauth(
+            session,
+            state=state,
+            code=code,
+            browser_nonce=request.cookies.get(name),
+        )
+        await session.commit()
+    except HTTPException as exc:
+        cleanup = Response()
+        _clear_microsoft_oauth_cookie(cleanup, state)
+        exc.headers = {
+            **(exc.headers or {}),
+            "Set-Cookie": cleanup.headers["set-cookie"],
+            "Cache-Control": "no-store",
+        }
+        raise
+    response = RedirectResponse(
+        url="/?integration=microsoft-connected#empresa",
+        headers={"Cache-Control": "no-store"},
+    )
+    _clear_microsoft_oauth_cookie(response, state)
+    return response
 
 
 @router.delete("/integrations/microsoft", response_model=IntegrationStatusRead)

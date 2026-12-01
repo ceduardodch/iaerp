@@ -4495,7 +4495,7 @@ function OrganizationPage({
   const microsoftPanelRef = useRef<HTMLDivElement>(null)
   const canManageEmail = context.scopes.includes('communications:write')
   const connectMicrosoft = useMutation({
-    mutationFn: () => apiRequest<{ authorizationUrl: string }>(token, '/crm/integrations/microsoft/authorize', { method: 'POST' }),
+    mutationFn: () => apiRequest<{ authorizationUrl: string }>(token, '/crm/integrations/microsoft/authorize', { method: 'POST', credentials: 'include' }),
     onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
   })
   const disconnectMicrosoft = useMutation({

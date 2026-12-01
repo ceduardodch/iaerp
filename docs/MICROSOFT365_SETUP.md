@@ -54,6 +54,8 @@ y el [envío con identificadores inmutables](https://learn.microsoft.com/en-us/g
    integraciones** con permiso `communications:write`.
 2. Elegir **Conectar Microsoft 365**, iniciar sesión con el buzón migrado y
    revisar el consentimiento. IAERP vuelve al panel con la dirección conectada.
+   Completar el proceso en el mismo navegador; no reenviar el enlace de
+   autorización. La prueba del navegador vence en diez minutos.
 3. Confirmar que Microsoft 365 aparece como proveedor activo. La conexión
    desactiva Gmail para ese mismo usuario y empresa; no borra su historial.
 4. Revisar que el remitente de facturas coincida con la cuenta conectada. Esta

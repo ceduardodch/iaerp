@@ -13,7 +13,10 @@ para REST, MCP y workers. El tenant y el usuario proceden de la identidad local;
 no se reciben como identidad confiable desde Microsoft ni desde el cliente.
 
 Microsoft usa autorización delegada de código con PKCE y estado de un uso en
-Redis. El callback vuelve a comprobar usuario, empresa, membresía y permisos.
+Redis. Un nonce por flujo, en una cookie HttpOnly, liga el callback al navegador
+que inició la conexión; Redis guarda sólo su hash. Un enlace reenviado a otro
+navegador no permite conectar el buzón del destinatario al usuario iniciador.
+El callback vuelve a comprobar usuario, empresa, membresía y permisos.
 Los tokens se cifran con el mecanismo de secretos existente. El directorio
 Entra se fija en configuración del servidor. No se agrega inicio de sesión de
 IAERP con Microsoft ni se cambia Keycloak.

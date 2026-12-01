@@ -123,6 +123,17 @@ test('Microsoft 365 muestra cuenta, proveedor y controles accesibles en Empresa'
 })
 
 test('conectar Microsoft reemplaza Google y regresa al panel de conexiones', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (url.pathname === '/api/v1/crm/integrations/microsoft/authorize') {
+        // Observe the actual request without changing the browser transport.
+        sessionStorage.setItem('qa.microsoft-oauth.credentials', new Request(input, init).credentials)
+      }
+      return fetch(input, init)
+    }
+  })
   const requests = await mockMailbox(page, { status: { microsoftConnected: false, microsoftEmail: null, microsoftLastSyncAt: null, emailProvider: 'GOOGLE', googleConnected: true, googleEmail: 'ventas@empresa.example' } })
   const panel = await openMailbox(page)
   await panel.getByRole('button', { name: 'Conectar Microsoft 365', exact: true }).click()
@@ -133,6 +144,7 @@ test('conectar Microsoft reemplaza Google y regresa al panel de conexiones', asy
   await expect(google.getByText('Sin conectar')).toBeVisible()
   expect(requests.microsoftAuthorizations).toBe(1)
   expect(requests.googleAuthorizations).toBe(0)
+  expect(await page.evaluate(() => sessionStorage.getItem('qa.microsoft-oauth.credentials'))).toBe('include')
 })
 
 test('configuración pendiente explica el bloqueo sin mostrar variables técnicas', async ({ page }) => {
