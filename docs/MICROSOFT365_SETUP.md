@@ -63,8 +63,10 @@ y el [envío con identificadores inmutables](https://learn.microsoft.com/en-us/g
    revisión para continuar el siguiente lote. Se conservan el cursor y la
    deduplicación; reconectar el mismo buzón no duplica las actividades.
 
-La cuenta conectada más recientemente por OAuth queda elegida de forma explícita
-para la cobranza programada de esa empresa. Renovar tokens o leer mensajes no
+La cuenta conectada más recientemente por OAuth por un usuario con rol
+`owner`, `admin` o `collections` queda elegida para la cobranza programada de
+esa empresa. Una conexión de un usuario sólo de facturación conserva el
+remitente programado anterior. Renovar tokens o leer mensajes no
 cambia ese remitente. Desconectarla deja esa selección pendiente de reconexión;
 el programador no toma otra cuenta de Gmail por su cuenta. Los envíos
 interactivos usan la cuenta del usuario autenticado en la empresa activa.

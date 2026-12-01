@@ -25,7 +25,9 @@ La aceptación del proveedor no demuestra recepción, lectura ni entrega final.
 
 Al conectar un proveedor se desactiva el otro para el mismo usuario y empresa.
 Una selección persistida fija proveedor y propietario para el programador de
-cobranza. Desconectar o renovar tokens no activa otro proveedor. Un error de
+cobranza. Sólo una membresía activa con rol `owner`, `admin` o `collections`
+puede reemplazar esa selección; el worker vuelve a comprobarla antes de usarla.
+Desconectar o renovar tokens no activa otro proveedor. Un error de
 Microsoft nunca causa un envío por Gmail.
 
 ## Consistencia y recuperación
@@ -51,8 +53,11 @@ Microsoft nunca causa un envío por Gmail.
   del PDF firmado para contratos históricos.
 
 Las escrituras locales conservan política, permisos, idempotencia y auditoría.
-Los callbacks y las transacciones de envío bloquean Tenant antes de filas hijas
-para serializar cambios de cuenta sin invertir el orden de bloqueos.
+Los callbacks bloquean Tenant antes de filas hijas. El envío de factura libera
+su reserva antes de llamar al proveedor y bloquea sólo la cuenta de correo,
+comprobando la autorización fijada en la vista previa. Libera esa cuenta antes
+de finalizar el negocio con Tenant para evitar invertir el orden de bloqueos.
+Una respuesta lenta de Graph no retiene el bloqueo de Tenant.
 
 ## Límites
 

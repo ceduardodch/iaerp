@@ -547,14 +547,14 @@ async def send_email(
     # The claim survives timeouts, process death and a lost database commit after acceptance.
     # Only the owner of this new claim can reach the single provider call.
     try:
-        await _lock_tenant(session, context)
-        if claim.envelope["mailConnection"] != await crm_integrations.email_connection_identity(
+        sent = await billing.send_prepared_invoice(
             session,
             context,
-        ):
-            raise crm_integrations.GoogleSendRejected(422, "La cuenta de correo cambió.")
-        sent = await billing.send_prepared_invoice(
-            session, context, delivery, recipient, attachments, provider_reference=reference
+            delivery,
+            recipient,
+            attachments,
+            provider_reference=reference,
+            expected_connection=claim.envelope["mailConnection"],
         )
     except crm_integrations.GoogleSendRejected as exc:
         await session.rollback()

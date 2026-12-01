@@ -260,7 +260,7 @@ async def test_scheduled_manual_email_uses_receivable_context(monkeypatch, sent_
     receivable_id = await _seed_receivable_with_policy()
 
     async def fake_google_integration(session, tenant_id):
-        return SimpleNamespace(user_id=uuid.uuid4())
+        return SimpleNamespace(user_id=uuid.UUID("22222222-2222-4222-8222-222222222222"))
 
     monkeypatch.setattr(crm_integrations, "google_integration_for_tenant", fake_google_integration)
     async with SessionFactory() as session, session.begin():
@@ -306,7 +306,7 @@ async def test_scheduled_manual_email_uses_oldest_open_installment(
     receivable_id = await _seed_receivable_with_policy()
 
     async def fake_google_integration(session, tenant_id):
-        return SimpleNamespace(user_id=uuid.uuid4())
+        return SimpleNamespace(user_id=uuid.UUID("22222222-2222-4222-8222-222222222222"))
 
     monkeypatch.setattr(crm_integrations, "google_integration_for_tenant", fake_google_integration)
     async with SessionFactory() as session, session.begin():
@@ -379,7 +379,7 @@ async def test_scheduled_message_is_skipped_when_account_was_paid(
     sent_whatsapp: list[str] = []
 
     async def fake_google_integration(session, tenant_id):
-        return SimpleNamespace(user_id=uuid.uuid4())
+        return SimpleNamespace(user_id=uuid.UUID("22222222-2222-4222-8222-222222222222"))
 
     async def fake_send_whatsapp(session, context, **kwargs):
         sent_whatsapp.append(kwargs["recipient"])

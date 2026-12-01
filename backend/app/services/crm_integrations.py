@@ -1326,6 +1326,7 @@ async def send_email(
     sender_name: str | None = None,
     reply_to: str | None = None,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> str:
     from app.services.email_accounts import send_email as send
 
@@ -1341,6 +1342,7 @@ async def send_email(
         sender_name=sender_name,
         reply_to=reply_to,
         provider_reference=provider_reference,
+        expected_connection=expected_connection,
     )
 
 
@@ -1357,6 +1359,7 @@ async def send_email_with_thread(
     sender_name: str | None = None,
     reply_to: str | None = None,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> GoogleSentMessage:
     from app.services.email_accounts import send_email_with_thread as send
 
@@ -1372,6 +1375,7 @@ async def send_email_with_thread(
         sender_name=sender_name,
         reply_to=reply_to,
         provider_reference=provider_reference,
+        expected_connection=expected_connection,
     )
 
 

@@ -1,6 +1,6 @@
 # Issue Tracking - Sesión por Sesión
 
-> 2026-12-01 · Microsoft 365 preparado y validado localmente para facturas, cobranza, CRM y contratos. Publicación autorizada el 2026-12-01; promoción en curso. Pendientes registro/consentimiento Entra y prueba con el buzón real. [Evidencia](docs/validation/microsoft365-20261201.md).
+> 2026-12-01 · Microsoft 365 preparado y validado localmente para facturas, cobranza, CRM y contratos. Publicación autorizada el 2026-12-01; promoción en curso en el PR #120; 186 regresiones de la revisión pasan y CI final pendiente. Pendientes registro/consentimiento Entra y prueba con el buzón real. [Evidencia](docs/validation/microsoft365-20261201.md).
 
 > 2026-11-27 · Compras y Tributario admiten revisar servicios digitales pagados al exterior. Pendientes publicación, corrección documental del vencimiento histórico y conciliación del 104 y ATS del período. [Estado](docs/STATUS.md).
 

@@ -429,6 +429,7 @@ async def _active_actor(session: AsyncSession, context: AuthContext) -> None:
             User.active.is_(True),
             Tenant.active.is_(True),
         )
+        .execution_options(populate_existing=True)
     )
     if member is None:
         raise HTTPException(403, "Microsoft 365 mailbox owner no longer has access to this company")
@@ -440,8 +441,19 @@ async def _access_token(
     session: AsyncSession,
     context: AuthContext,
 ) -> tuple[MicrosoftIntegration, str]:
+    # Serialize refresh and both provider POSTs against reconnect/disconnect.
+    # Populate cached ORM objects from the row after waiting for its lock.
+    entity = await session.scalar(
+        select(MicrosoftIntegration)
+        .where(
+            MicrosoftIntegration.tenant_id == context.tenant_id,
+            MicrosoftIntegration.user_id == uuid.UUID(context.actor_id),
+            MicrosoftIntegration.active.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     await _active_actor(session, context)
-    entity = await integration_for_actor(session, context)
     if entity is None or not entity.access_token_encrypted:
         raise HTTPException(422, "Microsoft 365 is not connected")
     _required_scopes(" ".join(entity.scopes_granted))
@@ -476,6 +488,10 @@ async def _access_token(
     token = tokens.get("access_token")
     if not isinstance(token, str) or not token:
         raise HTTPException(422, "Microsoft 365 must be reconnected")
+    # Keep refresh in this caller's UOW. A later business rollback can discard
+    # the newer pair, but Microsoft does NOT revoke the old refresh token just
+    # because it was used: https://learn.microsoft.com/en-us/entra/identity-platform/refresh-tokens
+    # A retry can renew with that pair again and perform read-only reconciliation.
     entity.access_token_encrypted = encrypt_secret(token)
     refresh = tokens.get("refresh_token")
     if isinstance(refresh, str) and refresh:
@@ -540,9 +556,14 @@ async def send_email_with_thread(
     sender_name: str | None = None,
     reply_to: str | None = None,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> MicrosoftSentMessage:
     try:
         entity, token = await _access_token(session, context)
+        if expected_connection is not None and expected_connection != "MICROSOFT:" + str(
+            entity.connection_id
+        ):
+            raise HTTPException(422, "La cuenta de correo cambió. Revisa el envío.")
         sender = await configured_sender(session, context, alias=sender_address)
         email = EmailMessage()
         email["From"] = formataddr((sender_name or "", sender.address))

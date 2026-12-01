@@ -41,7 +41,7 @@
 
 | Sesión / IA | Estado | Área / archivos | Desde |
 | --- | --- | --- | --- |
-| Codex (Microsoft 365) | Validado localmente, copia aislada de `661f411` | OAuth, correo común, facturas/cobranza/CRM/contratos, reservas y panel Empresa. Backend, seguridad y QA sin P0/P1. 1.161 backend (30 omitidas), 63 de correo/salud y 74 E2E. Publicación autorizada por Carlos el 2026-12-01; promoción en curso. Pendientes Entra y buzón real. | 2026-12-01 |
+| Codex (Microsoft 365) | Validado localmente, copia aislada de `661f411` | OAuth, correo común, facturas/cobranza/CRM/contratos, reservas y panel Empresa. Backend, seguridad y QA sin P0/P1. 1.161 backend (30 omitidas), 63 de correo/salud y 74 E2E. Publicación autorizada por Carlos el 2026-12-01; promoción en curso en el PR #120; 186 regresiones de la revisión pasan y CI final pendiente. Pendientes Entra y buzón real. | 2026-12-01 |
 | Codex (MCP de Tributario) | Validación de entrega | Resumen mensual de solo lectura, control de empresa y permiso fiscal delegado. | 2026-11-27 |
 | Codex (Compras y servicios digitales del exterior) | Validado localmente | Compras, vencimiento manual, Tributario y prueba del período de pago. Pendientes la publicación y la revisión del registro en producción. | 2026-11-27 |
 | Codex (ISD recibido) | Validado localmente | Tributario, Cartera y expediente web. Migración `6f04a29d8b37` sobre `b43a137c928f`. Revisión fiscal, de plataforma y de QA. Pendiente publicación. | 2026-11-26 |

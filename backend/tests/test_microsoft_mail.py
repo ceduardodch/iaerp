@@ -1,5 +1,6 @@
 """Synthetic Microsoft OAuth/Graph contract, isolation and ambiguous send cases."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -737,3 +738,156 @@ async def test_oauth_sets_scheduler_route_only_for_its_tenant_and_disconnect_kee
         await session.commit()
         assert await email_accounts.integration_for_tenant(session, TENANT_A) is None
         assert route_a.user_id == USER_A and route_a.provider == "MICROSOFT"
+
+
+@pytest.mark.asyncio
+async def test_connection_epoch_changed_after_read_rejects_before_any_graph_post(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise AssertionError("Changed connection must be rejected before provider effects")
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as caller:
+        entity = await seed_mailbox(caller)
+        await caller.commit()
+        old_epoch = "MICROSOFT:" + str(entity.connection_id)
+        assert await mail.integration_for_actor(caller, context()) is entity
+        async with SessionFactory() as oauth, oauth.begin():
+            changed = await mail.integration_for_actor(oauth, context())
+            changed.connection_id = uuid.uuid4()
+        with pytest.raises(mail.MicrosoftSendRejected) as exc:
+            await mail.send_email_with_thread(
+                caller,
+                context(),
+                recipient="buyer@example.test",
+                subject="Pinned",
+                message="Text",
+                expected_connection=old_epoch,
+            )
+        assert exc.value.status_code == 422 and "cambió" in exc.value.detail
+        assert not calls
+
+
+@pytest.mark.asyncio
+async def test_rollback_after_send_timeout_can_refresh_old_pair_and_reconcile_only(monkeypatch):
+    token_posts, draft_posts, send_posts, sent_lookups = [], [], [], []
+
+    def handler(request):
+        if request.url.path.endswith("/token"):
+            form = parse_qs(request.content.decode())
+            token_posts.append(form["refresh_token"][0])
+            # Microsoft documents that refresh does not itself revoke the old
+            # refresh token. The same committed token remains usable on rollback.
+            assert form["refresh_token"] == ["synthetic-refresh"]
+            return response(
+                request, access_token="new-access", refresh_token="new-refresh", scope=SCOPES
+            )
+        if request.url.path == "/v1.0/me/messages":
+            draft_posts.append(request)
+            return response(request, 201, id="immutable", conversationId="conversation")
+        if request.url.path.endswith("/send"):
+            send_posts.append(request)
+            raise httpx.ReadTimeout("Synthetic send accepted, response lost", request=request)
+        assert request.url.path == "/v1.0/me/mailFolders/sentitems/messages"
+        sent_lookups.append(request)
+        assert request.headers["Authorization"] == "Bearer new-access"
+        return response(request, value=[{"id": "immutable", "conversationId": "conversation"}])
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as caller:
+        await seed_mailbox(caller, token_expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        await caller.commit()
+        with pytest.raises(httpx.ReadTimeout):
+            await mail.send_email_with_thread(
+                caller,
+                context(),
+                recipient="buyer@example.test",
+                subject="Synthetic",
+                message="Text",
+                provider_reference="rollback-reference@iaerp.test",
+                expected_connection="MICROSOFT:" + str(CONNECTION),
+            )
+        await caller.rollback()
+    async with SessionFactory() as retry:
+        stored = await mail.integration_for_actor(retry, context())
+        assert decrypt_secret(stored.refresh_token_encrypted) == "synthetic-refresh"
+        receipt = await mail.sent_for_reference(retry, context(), "rollback-reference@iaerp.test")
+        assert receipt.message_id == f"ms:{MAILBOX}:immutable"
+        await retry.commit()
+    assert token_posts == ["synthetic-refresh", "synthetic-refresh"]
+    assert len(draft_posts) == len(send_posts) == len(sent_lookups) == 1
+    async with SessionFactory() as verify:
+        stored = await mail.integration_for_actor(verify, context())
+        assert decrypt_secret(stored.refresh_token_encrypted) == "new-refresh"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_expired_token_renewals_use_one_token_post(monkeypatch):
+    calls = []
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(request):
+        assert request.url.path.endswith("/token")
+        calls.append(request)
+        entered.set()
+        await release.wait()
+        return response(
+            request, access_token="new-access", refresh_token="new-refresh", scope=SCOPES
+        )
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as seed:
+        await seed_mailbox(seed, token_expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        await seed.commit()
+
+    async def prepare():
+        async with SessionFactory() as caller:
+            # Load the expired account before acquiring the update lock: the
+            # second request must repopulate this object after the first commits.
+            await mail.integration_for_actor(caller, context())
+            sender = await mail.prepare_sender(caller, context())
+            await caller.commit()
+            return sender
+
+    first = asyncio.create_task(prepare())
+    await asyncio.wait_for(entered.wait(), timeout=3)
+    second = asyncio.create_task(prepare())
+    try:
+        await asyncio.sleep(0.05)
+        assert len(calls) == 1
+    finally:
+        release.set()
+    results = await asyncio.wait_for(asyncio.gather(first, second), timeout=3)
+    assert results == ["sender@example.test", "sender@example.test"]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_scheduler_reloads_revoked_roles_from_an_existing_identity_map(monkeypatch):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        raise AssertionError("Revoked role must not reach Microsoft")
+
+    graph_mock(monkeypatch, handler)
+    async with SessionFactory() as caller:
+        await seed_mailbox(caller)
+        await caller.commit()
+        member = await caller.scalar(select(Membership).where(Membership.user_id == USER_A))
+        assert member.roles == ["owner"]
+        async with SessionFactory() as admin, admin.begin():
+            changed = await admin.scalar(select(Membership).where(Membership.user_id == USER_A))
+            changed.roles = ["auditor"]
+        with pytest.raises(mail.MicrosoftSendRejected) as exc:
+            await mail.send_email_with_thread(
+                caller,
+                replace(context(), actor_type="SYSTEM"),
+                recipient="buyer@example.test",
+                subject="Synthetic",
+                message="Text",
+            )
+        assert "cannot send collection reminders" in exc.value.detail
+        assert not calls

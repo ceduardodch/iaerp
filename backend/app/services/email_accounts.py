@@ -12,8 +12,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext
+from app.core.ios_permissions import IOS_COLLECTION_WRITER_ROLES
 from app.models.crm import GmailIntegration, MicrosoftIntegration
 from app.models.email import EmailRoutingPolicy
+from app.models.platform import Membership, Tenant, User
 from app.schemas.crm import GmailSyncResult
 from app.services import crm_integrations as google
 from app.services import microsoft_mail
@@ -39,6 +41,26 @@ async def mailbox_identity(session: AsyncSession, context: AuthContext) -> str:
     return await connection_identity(session, context)
 
 
+async def _scheduler_owner_eligible(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> bool:
+    roles = await session.scalar(
+        select(Membership.roles)
+        .join(User)
+        .join(Tenant)
+        .where(
+            Membership.tenant_id == tenant_id,
+            Membership.user_id == user_id,
+            Membership.active.is_(True),
+            User.active.is_(True),
+            Tenant.active.is_(True),
+        )
+    )
+    return roles is not None and not IOS_COLLECTION_WRITER_ROLES.isdisjoint(roles)
+
+
 async def integration_for_tenant(
     session: AsyncSession,
     tenant_id: uuid.UUID,
@@ -47,6 +69,8 @@ async def integration_for_tenant(
     if routing is not None:
         if routing.provider not in {"MICROSOFT", "GOOGLE"}:
             raise HTTPException(503, "La selección de correo requiere revisión.")
+        if not await _scheduler_owner_eligible(session, tenant_id, routing.user_id):
+            return None
         model = MicrosoftIntegration if routing.provider == "MICROSOFT" else GmailIntegration
         return cast(
             GmailIntegration | MicrosoftIntegration | None,
@@ -55,13 +79,34 @@ async def integration_for_tenant(
                     model.tenant_id == tenant_id,
                     model.user_id == routing.user_id,
                     model.active.is_(True),
-                )
+                ),
             ),
         )
-    # Legacy accounts keep their old behavior until an operator connects a provider.
-    # Microsoft has fixed precedence; token refresh never changes the provider.
-    microsoft = await microsoft_mail.integration_for_tenant(session, tenant_id)
-    return microsoft or await google.google_integration_for_tenant(session, tenant_id)
+    # A first billing-only connection must not implicitly become the collector.
+    for account in await session.scalars(
+        select(MicrosoftIntegration)
+        .where(
+            MicrosoftIntegration.tenant_id == tenant_id,
+            MicrosoftIntegration.active.is_(True),
+        )
+        .order_by(MicrosoftIntegration.created_at.desc())
+    ):
+        if await _scheduler_owner_eligible(session, tenant_id, account.user_id):
+            return account
+    gmail = await google.google_integration_for_tenant(session, tenant_id)
+    if gmail is not None and await _scheduler_owner_eligible(session, tenant_id, gmail.user_id):
+        return gmail
+    for gmail_account in await session.scalars(
+        select(GmailIntegration)
+        .where(
+            GmailIntegration.tenant_id == tenant_id,
+            GmailIntegration.active.is_(True),
+        )
+        .order_by(GmailIntegration.created_at.desc())
+    ):
+        if await _scheduler_owner_eligible(session, tenant_id, gmail_account.user_id):
+            return gmail_account
+    return None
 
 
 async def configured_sender(
@@ -110,6 +155,36 @@ async def prepare_sender(session: AsyncSession, context: AuthContext) -> str | N
     return await google.prepare_google_sender(session, context)
 
 
+async def _selected_for_send(
+    session: AsyncSession,
+    context: AuthContext,
+    expected: str | None,
+) -> str:
+    if expected is None:
+        return (
+            "MICROSOFT"
+            if await microsoft_mail.integration_for_actor(session, context)
+            else "GOOGLE"
+        )
+    if expected.startswith("MICROSOFT:"):
+        return "MICROSOFT"
+    if not expected.startswith("GOOGLE:"):
+        raise google.GoogleSendRejected(422, "La conexión de correo cambió.")
+    account = await session.scalar(
+        select(GmailIntegration)
+        .where(
+            GmailIntegration.tenant_id == context.tenant_id,
+            GmailIntegration.user_id == uuid.UUID(context.actor_id),
+            GmailIntegration.active.is_(True),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if account is None or expected != f"GOOGLE:{account.id}:{account.email}":
+        raise google.GoogleSendRejected(422, "La conexión de correo cambió.")
+    return "GOOGLE"
+
+
 class _MailArguments(TypedDict):
     recipient: str
     subject: str
@@ -135,6 +210,7 @@ async def send_email(
     sender_name: str | None = None,
     reply_to: str | None = None,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> str:
     kwargs: _MailArguments = dict(recipient=recipient, subject=subject, message=message)
     if html_message is not None:
@@ -149,13 +225,15 @@ async def send_email(
         kwargs["reply_to"] = reply_to
     if provider_reference:
         kwargs["provider_reference"] = provider_reference
-    if await microsoft_mail.integration_for_actor(session, context) is None:
+    selected = await _selected_for_send(session, context, expected_connection)
+    if selected == "GOOGLE":
         return await google.send_google_email(session, context, **kwargs)
     try:
         result = await microsoft_mail.send_email_with_thread(
             session,
             context,
             **kwargs,
+            **({"expected_connection": expected_connection} if expected_connection else {}),
         )
     except microsoft_mail.MicrosoftSendRejected as exc:
         raise google.GoogleSendRejected(exc.status_code, exc.detail) from exc
@@ -175,8 +253,10 @@ async def send_email_with_thread(
     sender_name: str | None = None,
     reply_to: str | None = None,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> google.GoogleSentMessage:
-    if await microsoft_mail.integration_for_actor(session, context) is None:
+    selected = await _selected_for_send(session, context, expected_connection)
+    if selected == "GOOGLE":
         return await google.send_google_email_with_thread(
             session,
             context,
@@ -203,6 +283,7 @@ async def send_email_with_thread(
             sender_name=sender_name,
             reply_to=reply_to,
             provider_reference=provider_reference,
+            **({"expected_connection": expected_connection} if expected_connection else {}),
         )
     except microsoft_mail.MicrosoftSendRejected as exc:
         raise google.GoogleSendRejected(exc.status_code, exc.detail) from exc
@@ -275,6 +356,8 @@ async def select_scheduler_account(
     user_id: uuid.UUID,
     provider: str,
 ) -> None:
+    if not await _scheduler_owner_eligible(session, tenant_id, user_id):
+        return
     routing = await session.get(EmailRoutingPolicy, tenant_id)
     if routing is None:
         session.add(EmailRoutingPolicy(tenant_id=tenant_id, user_id=user_id, provider=provider))
