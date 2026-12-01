@@ -602,7 +602,7 @@ def test_empty_directory_keeps_the_existing_application_usable(value):
     [
         "https://app.example.test/callback#token",
         "http://remote.test/callback",
-        "https://name:secret@app.example.test/callback",
+        "https://name:secret@app.example.test/callback",  # pragma: allowlist secret -- test URL
     ],
 )
 def test_unsafe_callback_configuration_is_rejected(value):
