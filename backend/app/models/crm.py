@@ -208,8 +208,8 @@ class LeadActivity(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, Base)
     reminder_completed: Mapped[bool] = mapped_column(default=False)
 
     # Integración Gmail
-    source_email_id: Mapped[str | None] = mapped_column(String(100))
-    source_email_thread_id: Mapped[str | None] = mapped_column(String(100))
+    source_email_id: Mapped[str | None] = mapped_column(String(512))
+    source_email_thread_id: Mapped[str | None] = mapped_column(String(512))
 
     actor_id: Mapped[str] = mapped_column(String(200))
 
@@ -234,6 +234,30 @@ class GmailIntegration(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, B
     sync_enabled: Mapped[bool] = mapped_column(default=False)
     last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     sync_labels: Mapped[list[str] | None] = mapped_column(JSON)
+    active: Mapped[bool] = mapped_column(default=True)
+
+
+class MicrosoftIntegration(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, Base):
+    """Delegated Microsoft 365 mailbox, isolated by local company and actor."""
+
+    __tablename__ = "crm_microsoft_integrations"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "user_id", name="uq_crm_microsoft_tenant_user"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    email: Mapped[str] = mapped_column(String(320))
+    connection_id: Mapped[uuid.UUID] = mapped_column(default=uuid.uuid4)
+    microsoft_user_id: Mapped[str] = mapped_column(String(200))
+    directory_tenant_id: Mapped[str] = mapped_column(String(36))
+    access_token_encrypted: Mapped[str | None] = mapped_column(Text)
+    refresh_token_encrypted: Mapped[str | None] = mapped_column(Text)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scopes_granted: Mapped[list[str]] = mapped_column(JSON)
+    sync_enabled: Mapped[bool] = mapped_column(default=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_next_link: Mapped[str | None] = mapped_column(Text)
+    sync_window_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     active: Mapped[bool] = mapped_column(default=True)
 
 

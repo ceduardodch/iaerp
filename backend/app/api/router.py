@@ -123,6 +123,7 @@ from app.services import (
     bank_reconciliation,
     billing,
     draft_requests,
+    email_claims,
     fiscal_settings,
     historical_invoice_pdf,
     invoice_delivery,
@@ -975,9 +976,23 @@ async def post_contract_email(
         AuthContext, Depends(require_scopes("commercial:write", "communications:write"))
     ],
 ) -> dict[str, object]:
+    claim = await legal_commercial.reserve_contract_email(
+        session,
+        context,
+        contract_id=contract_id,
+        version_id=version_id,
+        data=data,
+        idempotency_key=idempotency_key,
+    )
+
     async def send() -> tuple[str, dict[str, object]]:
         entity = await legal_commercial.send_contract_email(
-            session, context, contract_id=contract_id, version_id=version_id, data=data
+            session,
+            context,
+            contract_id=contract_id,
+            version_id=version_id,
+            data=data,
+            mail_claim=claim,
         )
         return str(entity.id), ContractVersionRead.model_validate(entity).model_dump(
             mode="json", by_alias=True
@@ -1951,7 +1966,6 @@ async def post_invoice_issue(
     return await invoice_issuance.issue_invoice(session, context, invoice_id, idempotency_key)
 
 
-
 @router.post("/credit-notes", response_model=OperationRead, status_code=202)
 async def post_credit_note(
     data: CreditNoteInput,
@@ -2640,12 +2654,31 @@ async def post_receivable_reminder(
     session: Session,
     context: Annotated[AuthContext, Depends(require_scopes("receivables:notify"))],
 ) -> dict[str, object]:
+    await receivables.get_receivable(
+        session, tenant_id=context.tenant_id, receivable_id=receivable_id
+    )
+    claim = None
+    if (data.channel or "EMAIL").upper() == "EMAIL" and (
+        data.scheduled_at is None or data.scheduled_at <= datetime.now(UTC)
+    ):
+        claim = await email_claims.reserve(
+            session,
+            context,
+            operation="receivables.reminder.send",
+            idempotency_key=idempotency_key,
+            request_payload={
+                "receivable_id": str(receivable_id),
+                **data.model_dump(mode="json"),
+            },
+        )
+
     async def send() -> tuple[str, dict[str, object]]:
         entity = await receivables.send_real_reminder(
             session,
             context,
             receivable_id=receivable_id,
             reminder=data,
+            mail_claim=claim,
         )
         response = ReminderRead.model_validate(entity).model_dump(mode="json", by_alias=True)
         return str(entity.id), response

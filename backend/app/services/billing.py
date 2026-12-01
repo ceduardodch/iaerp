@@ -1659,8 +1659,9 @@ async def send_prepared_invoice(
     attachments: list[tuple[str, str, bytes]],
     *,
     provider_reference: str | None = None,
+    expected_connection: str | None = None,
 ) -> InvoiceEmailRead:
-    message_id = await crm_integrations.send_google_email(
+    message_id = await crm_integrations.send_email(
         session,
         context,
         recipient=recipient,
@@ -1671,6 +1672,7 @@ async def send_prepared_invoice(
         sender_name=delivery.sender_name,
         reply_to=delivery.sender_address,
         **({"provider_reference": provider_reference} if provider_reference else {}),
+        **({"expected_connection": expected_connection} if expected_connection else {}),
     )
     return InvoiceEmailRead(
         message_id=message_id,

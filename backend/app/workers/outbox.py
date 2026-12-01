@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.session import SessionFactory
-from app.models.platform import DeadLetter, InboxEvent, OutboxEvent
+from app.models.platform import DeadLetter, InboxEvent, OutboxEvent, Tenant
 
 settings = get_settings()
 
@@ -165,10 +165,19 @@ async def consume_once(
     consumer_name: str,
     message: OutboxMessage,
     handler: InboxHandler,
+    serialize_tenant: bool = False,
 ) -> bool:
     async with SessionFactory() as session:
         try:
             async with session.begin():
+                if serialize_tenant:
+                    await session.scalar(
+                        select(Tenant.id)
+                        .where(
+                            Tenant.id == message.tenant_id,
+                        )
+                        .with_for_update()
+                    )
                 existing = await session.scalar(
                     select(InboxEvent)
                     .where(

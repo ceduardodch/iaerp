@@ -799,6 +799,7 @@ export type LeadStatusUpdate = {
 }
 
 export type GmailSyncResult = {
+  hasMore?: boolean
   messagesProcessed: number
   activitiesCreated: number
   leadsMatched: number
@@ -807,6 +808,11 @@ export type GmailSyncResult = {
 }
 
 export type IntegrationStatus = {
+  microsoftConnected?: boolean
+  microsoftEmail?: string | null
+  microsoftLastSyncAt?: string | null
+  microsoftConfigurationAvailable?: boolean
+  emailProvider?: 'MICROSOFT' | 'GOOGLE' | null
   googleConnected: boolean
   googleEmail?: string | null
   googleLastSyncAt?: string | null

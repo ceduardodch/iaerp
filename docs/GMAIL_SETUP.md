@@ -1,5 +1,7 @@
 # Conectar Gmail (Google Workspace) — Guía de configuración
 
+Si el buzón se migró a Microsoft 365, seguir [la guía Microsoft 365](MICROSOFT365_SETUP.md). La autorización de Google no accede al buzón migrado.
+
 La integración de Gmail **ya está construida** en IAERP (botón *Conectar Google
 Workspace* en **Empresa → Google Workspace**). Solo falta registrar **una** app
 OAuth en Google —lo hace el operador de IAERP una sola vez— y poner 3 variables

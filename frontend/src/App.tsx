@@ -47,6 +47,7 @@ import {
   type InvoiceEmailTemplate,
   type InvoicePreview,
   type IntegrationStatus,
+  type GmailSyncResult,
   type MetaAdsIntegration,
   type SocialCampaignPolicy,
   type Operation,
@@ -1062,8 +1063,8 @@ function ContractsPage({
               <ErpStatusBadge tone={version.status === 'SIGNED' || version.status === 'ACTIVE' ? 'success' : 'warning'}>{version.status === 'ACTIVE' ? 'Activo' : version.status === 'SIGNED' ? 'Firmado' : version.status === 'PENDING_SIGNATURE' ? 'Esperando firma' : version.status === 'EXPIRED' ? 'Vencido' : 'Borrador'}</ErpStatusBadge>
               {!version.sentArtifactSha256 ? <form className="inline-form" onSubmit={(event) => submitPdf(event, version.id, 'sent')}><label>PDF terminado<input name="file" type="file" accept="application/pdf,.pdf" required /></label><ErpButton variant="secondary" type="submit" disabled={uploadContractPdf.isPending}>Guardar PDF</ErpButton></form> : null}
               {version.sentArtifactSha256 ? <div className="inline-form"><span className="fine-print">PDF enviado · SHA-256 {version.sentArtifactSha256.slice(0, 12)}…</span><ErpButton variant="ghost" onClick={() => downloadPdf.mutate({ versionId: version.id, kind: 'sent' })}>Ver enviado</ErpButton></div> : null}
-              {version.status === 'DRAFT' && version.sentArtifactSha256 ? <form className="vertical-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); sendEmail.mutate({ versionId: version.id, subject: String(data.get('subject')), message: String(data.get('message')) }) }}><label>Asunto<input name="subject" defaultValue={`Contrato ${currentContract.contractNumber} para revisión`} required /></label><label>Mensaje<textarea name="message" defaultValue="Adjuntamos el contrato para su revisión. Por favor responda en este mismo hilo con el PDF firmado." required /></label><ErpButton variant="primary" type="submit" disabled={sendEmail.isPending}>Enviar por Gmail</ErpButton></form> : null}
-              {version.gmailThreadId && !version.firmaecConfirmedAt ? <div className="inline-form"><ErpButton variant="secondary" onClick={() => syncEmail.mutate(version.id)} disabled={syncEmail.isPending}>Revisar respuesta en Gmail</ErpButton>{syncResult?.versionId === version.id ? <span role="status">{syncResult.result.signedPdfReceived ? 'PDF firmado recibido' : syncResult.result.replyDetected ? 'Hay respuesta, aún sin PDF nuevo' : 'Sin respuesta nueva'}</span> : null}</div> : null}
+              {version.status === 'DRAFT' && version.sentArtifactSha256 ? <form className="vertical-form" onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); sendEmail.mutate({ versionId: version.id, subject: String(data.get('subject')), message: String(data.get('message')) }) }}><label>Asunto<input name="subject" defaultValue={`Contrato ${currentContract.contractNumber} para revisión`} required /></label><label>Mensaje<textarea name="message" defaultValue="Adjuntamos el contrato para su revisión. Por favor responda en este mismo hilo con el PDF firmado." required /></label><ErpButton variant="primary" type="submit" disabled={sendEmail.isPending}>Enviar por correo</ErpButton></form> : null}
+              {version.gmailThreadId && !version.firmaecConfirmedAt ? <div className="inline-form"><ErpButton variant="secondary" onClick={() => syncEmail.mutate(version.id)} disabled={syncEmail.isPending}>Revisar respuesta por correo</ErpButton>{syncResult?.versionId === version.id ? <span role="status">{syncResult.result.signedPdfReceived ? 'PDF firmado recibido' : syncResult.result.replyDetected ? 'Hay respuesta, aún sin PDF nuevo' : 'Sin respuesta nueva'}</span> : null}</div> : null}
               {!version.signedArtifactSha256 && version.status === 'PENDING_SIGNATURE' ? <form className="inline-form" onSubmit={(event) => submitPdf(event, version.id, 'signed')}><label>O cargar PDF recibido<input name="file" type="file" accept="application/pdf,.pdf" required /></label><ErpButton variant="secondary" type="submit" disabled={uploadContractPdf.isPending}>Guardar firmado</ErpButton></form> : null}
               {version.signedArtifactSha256 ? <><p className="fine-print">PDF firmado · SHA-256 {version.signedArtifactSha256.slice(0, 12)}… · {version.signaturePrecheckStatus === 'SIGNATURE_FOUND' ? 'firma técnica encontrada' : 'la revisión técnica no encontró firma'}</p><div className="inline-form"><ErpButton variant="ghost" onClick={() => downloadPdf.mutate({ versionId: version.id, kind: 'signed' })}>Ver firmado</ErpButton>{!version.firmaecConfirmedAt ? <ErpButton variant="secondary" onClick={() => versionAction.mutate({ versionId: version.id, action: 'confirm-firmaec' })}>Ya validé en FirmaEC</ErpButton> : null}{version.status === 'SIGNED' ? <ErpButton variant="primary" onClick={() => versionAction.mutate({ versionId: version.id, action: 'activate' })}>Activar contrato</ErpButton> : null}</div></> : null}
             </article>
@@ -2692,7 +2693,7 @@ function InvoiceDetail({
           {emailPreviewQuery.data ? (
             <section className="invoice-email-preview" aria-label="Vista previa del correo">
               <dl>
-                <div><dt>Remitente</dt><dd>{emailPreviewQuery.data.senderAddress ? `${emailPreviewQuery.data.senderName ? `${emailPreviewQuery.data.senderName} · ` : ''}${emailPreviewQuery.data.senderAddress}` : 'Cuenta de Google conectada'}</dd></div>
+                <div><dt>Remitente</dt><dd>{emailPreviewQuery.data.senderAddress ? `${emailPreviewQuery.data.senderName ? `${emailPreviewQuery.data.senderName} · ` : ''}${emailPreviewQuery.data.senderAddress}` : 'Cuenta de correo conectada'}</dd></div>
                 <div><dt>Asunto</dt><dd>{emailPreviewQuery.data.subject}</dd></div>
                 <div><dt>Fecha límite de pago</dt><dd>{emailPreviewQuery.data.dueDate}</dd></div>
                 <div><dt>Plazo</dt><dd>{emailPreviewQuery.data.paymentTermsDays === 0 ? 'Pago inmediato' : `${emailPreviewQuery.data.paymentTermsDays} días`}</dd></div>
@@ -4035,7 +4036,7 @@ function InvoiceEmailTemplateEditor({
         </label>
       </div>
       <p className="fine-print">
-        El correo debe estar habilitado en Gmail como “Enviar como”. Si lo dejas vacío, se usa la cuenta conectada.
+        Microsoft 365 usa la dirección de la cuenta conectada. Google también admite alias verificados como “Enviar como”. Si lo dejas vacío, se usa la cuenta conectada.
       </p>
       <label>
         Asunto
@@ -4412,7 +4413,7 @@ function OrganizationPage({
   const [isCreatingEstablishment, setIsCreatingEstablishment] = useState(false)
   const [isCreatingEmissionPoint, setIsCreatingEmissionPoint] = useState(false)
   const [statusChange, setStatusChange] = useState<{ type: 'establishment'; item: Establishment } | { type: 'emissionPoint'; item: EmissionPoint } | null>(null)
-  const [settingsSection, setSettingsSection] = useState<'fiscal' | 'invoicing' | 'collections' | 'integrations' | 'analytics'>('fiscal')
+  const [settingsSection, setSettingsSection] = useState<'fiscal' | 'invoicing' | 'collections' | 'integrations' | 'analytics'>(() => /^(google|microsoft)-connected$/.test(new URLSearchParams(window.location.search).get('integration') ?? '') ? 'integrations' : 'fiscal')
   const fiscalQuery = useQuery({
     queryKey: ['organization', 'fiscal-settings'],
     queryFn: () => apiRequest<FiscalSettings>(token, '/organization/fiscal-settings'),
@@ -4488,6 +4489,37 @@ function OrganizationPage({
         ruc: profile.ruc,
         defaultPaymentTermsDays: profile.defaultPaymentTermsDays,
       } : current)
+    },
+  })
+  const [confirmMicrosoftDisconnect, setConfirmMicrosoftDisconnect] = useState(false)
+  const microsoftPanelRef = useRef<HTMLDivElement>(null)
+  const canManageEmail = context.scopes.includes('communications:write')
+  const connectMicrosoft = useMutation({
+    mutationFn: () => apiRequest<{ authorizationUrl: string }>(token, '/crm/integrations/microsoft/authorize', { method: 'POST', credentials: 'include' }),
+    onSuccess: ({ authorizationUrl }) => window.location.assign(authorizationUrl),
+  })
+  const disconnectMicrosoft = useMutation({
+    mutationFn: () => apiRequest<IntegrationStatus>(token, '/crm/integrations/microsoft', {
+      method: 'DELETE',
+      headers: { 'Idempotency-Key': idempotencyKey('web-disconnect-microsoft') },
+    }),
+    onSuccess: (status) => {
+      queryClient.setQueryData(['crm', 'integrations'], status)
+      setConfirmMicrosoftDisconnect(false)
+      notify('Microsoft 365 desconectado', 'success')
+      window.requestAnimationFrame(() => microsoftPanelRef.current?.querySelector('button')?.focus())
+    },
+  })
+  const syncMailbox = useMutation({
+    mutationFn: () => apiRequest<GmailSyncResult>(token, '/crm/email/sync/now', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey('web-sync-email') },
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['crm', 'integrations'] })
+      void queryClient.invalidateQueries({ queryKey: ['crm', 'leads'] })
+      void queryClient.invalidateQueries({ queryKey: ['crm-leads'] })
+      void queryClient.invalidateQueries({ queryKey: ['crm-activities'] })
     },
   })
   const connectGoogle = useMutation({
@@ -4835,12 +4867,50 @@ function OrganizationPage({
         </ErpPanel>
         </> : null}
         {settingsSection === 'integrations' ? <>
-        <ErpPanel title="Google Workspace" actions={<ErpStatusBadge tone={integrationsQuery.data?.googleConnected ? 'success' : 'warning'}>{integrationsQuery.data?.googleConnected ? 'Conectado' : 'Pendiente'}</ErpStatusBadge>} className="fiscal-settings-panel">
+        <ErpPanel title="Microsoft 365" actions={integrationsQuery.data ? <ErpStatusBadge tone={integrationsQuery.data.microsoftConnected ? 'success' : 'warning'}>{integrationsQuery.data.microsoftConnected ? 'Activo para correo' : 'Sin conectar'}</ErpStatusBadge> : null} className="fiscal-settings-panel">
+          <div className="fiscal-panel-body" ref={microsoftPanelRef}>
+            <p className="fiscal-panel-copy">Usa tu cuenta de Microsoft 365 para enviar facturas, avisos de cobranza y mensajes del CRM, y revisar respuestas.</p>
+            {integrationsQuery.isPending ? <p>Cargando conexión de correo…</p> : null}
+            {integrationsQuery.error ? <p className="form-error" role="alert">{integrationsQuery.error.message}</p> : null}
+            {integrationsQuery.data?.microsoftConnected ? <>
+              <p>Cuenta conectada: <strong>{integrationsQuery.data.microsoftEmail}</strong></p>
+              <p className="fine-print">Los correos salen de Microsoft 365. Si esta conexión falla, IAERP pedirá revisarla.</p>
+            </> : integrationsQuery.data ? <>
+              <p className="fiscal-panel-copy">Al autorizar Microsoft 365, esta cuenta reemplaza tu conexión de Google para el correo de IAERP.</p>
+              {!integrationsQuery.data.microsoftConfigurationAvailable ? <p className="environment-warning">La conexión con Microsoft 365 aún no está habilitada. Pide al administrador que la configure.</p> : null}
+            </> : null}
+            {connectMicrosoft.error ? <p className="form-error" role="alert">{connectMicrosoft.error.message}</p> : null}
+            {syncMailbox.error ? <p className="form-error" role="alert">{syncMailbox.error.message}</p> : null}
+            {syncMailbox.data ? <div role="status">
+              <p>Conversaciones revisadas: {syncMailbox.data.messagesProcessed}. Actividades nuevas: {syncMailbox.data.activitiesCreated}.</p>
+              {syncMailbox.data.hasMore ? <p>Hay más correos pendientes. Pulsa Revisar respuestas para continuar.</p> : null}
+              {syncMailbox.data.errors.length ? <p>La revisión terminó con incidencias: {syncMailbox.data.errors.join(' · ')}</p> : null}
+            </div> : null}
+            {canManageEmail ? <div className="erp-form-actions">
+              <ErpButton variant="primary" disabled={!integrationsQuery.data?.microsoftConfigurationAvailable || connectMicrosoft.isPending || disconnectMicrosoft.isPending || connectGoogle.isPending} onClick={() => connectMicrosoft.mutate()}>{connectMicrosoft.isPending ? 'Abriendo Microsoft…' : integrationsQuery.data?.microsoftConnected ? 'Reconectar Microsoft 365' : 'Conectar Microsoft 365'}</ErpButton>
+              {integrationsQuery.data?.microsoftConnected ? <>
+                <ErpButton variant="secondary" disabled={syncMailbox.isPending || disconnectMicrosoft.isPending} onClick={() => syncMailbox.mutate()}>{syncMailbox.isPending ? 'Revisando correo…' : 'Revisar respuestas'}</ErpButton>
+                <ErpButton variant="ghost" disabled={disconnectMicrosoft.isPending || syncMailbox.isPending} onClick={() => { disconnectMicrosoft.reset(); setConfirmMicrosoftDisconnect(true) }}>Desconectar Microsoft 365</ErpButton>
+              </> : null}
+            </div> : <p className="fine-print">Necesitas permiso para gestionar las conexiones de correo.</p>}
+            {integrationsQuery.data?.microsoftLastSyncAt ? <p className="fine-print">Última revisión: {new Date(integrationsQuery.data.microsoftLastSyncAt).toLocaleString('es-EC', { timeZone: 'America/Guayaquil' })}</p> : null}
+          </div>
+        </ErpPanel>
+        {confirmMicrosoftDisconnect ? <ErpConfirmDialog
+          title="Desconectar Microsoft 365"
+          description={<><p>IAERP dejará de enviar y revisar correo con {integrationsQuery.data?.microsoftEmail}. Puedes volver a conectar la cuenta cuando lo necesites.</p><p>Google no se activa al desconectar Microsoft 365.</p>{disconnectMicrosoft.error ? <p className="form-error" role="alert">{disconnectMicrosoft.error.message}</p> : null}</>}
+          confirmLabel="Desconectar"
+          pending={disconnectMicrosoft.isPending}
+          onConfirm={() => disconnectMicrosoft.mutate()}
+          onCancel={() => { if (!disconnectMicrosoft.isPending) setConfirmMicrosoftDisconnect(false) }}
+        /> : null}
+        <ErpPanel title="Google Workspace" actions={integrationsQuery.data ? <ErpStatusBadge tone={integrationsQuery.data.googleConnected && integrationsQuery.data.emailProvider !== 'MICROSOFT' ? 'success' : 'neutral'}>{integrationsQuery.data.googleConnected && integrationsQuery.data.emailProvider !== 'MICROSOFT' ? 'Activo para correo' : 'Sin conectar'}</ErpStatusBadge> : null} className="fiscal-settings-panel">
           <div className="fiscal-panel-body">
-            {integrationsQuery.data?.googleConnected ? <p>Cuenta conectada: <strong>{integrationsQuery.data.googleEmail}</strong></p> : <p className="fiscal-panel-copy">Conecta tu cuenta para enviar correos y sincronizar conversaciones del CRM.</p>}
-            {!integrationsQuery.data?.googleConfigurationAvailable ? <p className="environment-warning">Faltan GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET y callback en Coolify.</p> : null}
-            {connectGoogle.error ? <p className="form-error">{connectGoogle.error.message}</p> : null}
-            <ErpButton variant="primary" disabled={!integrationsQuery.data?.googleConfigurationAvailable || connectGoogle.isPending} onClick={() => connectGoogle.mutate()}>{integrationsQuery.data?.googleConnected ? 'Reconectar Google' : 'Conectar Google Workspace'}</ErpButton>
+            {integrationsQuery.data?.googleConnected ? <p>Cuenta conectada: <strong>{integrationsQuery.data.googleEmail}</strong></p> : <p className="fiscal-panel-copy">Conecta Google si tu buzón sigue alojado en Google Workspace.</p>}
+            {integrationsQuery.data && !integrationsQuery.data.googleConfigurationAvailable ? <p className="environment-warning">La conexión con Google aún no está habilitada. Pide al administrador que la configure.</p> : null}
+            {integrationsQuery.data?.microsoftConnected ? <p className="fine-print">Al autorizar Google, reemplazas la conexión de Microsoft 365 para tu correo de IAERP.</p> : null}
+            {connectGoogle.error ? <p className="form-error" role="alert">{connectGoogle.error.message}</p> : null}
+            {canManageEmail ? <ErpButton variant="secondary" disabled={!integrationsQuery.data?.googleConfigurationAvailable || connectGoogle.isPending || connectMicrosoft.isPending || disconnectMicrosoft.isPending} onClick={() => connectGoogle.mutate()}>{connectGoogle.isPending ? 'Abriendo Google…' : integrationsQuery.data?.googleConnected ? 'Reconectar Google' : 'Conectar Google Workspace'}</ErpButton> : null}
           </div>
         </ErpPanel>
         <ErpPanel title="Meta Ads · Facebook e Instagram" actions={<ErpStatusBadge tone={metaAdsQuery.data?.connected ? 'success' : 'warning'}>{metaAdsQuery.data?.connected ? 'Conectado' : 'Pendiente'}</ErpStatusBadge>} className="fiscal-settings-panel">
@@ -4950,7 +5020,7 @@ function OrganizationPage({
 
 function Workspace() {
   const auth = useAuth()
-  const [section, setSection] = useState<Section>(() => linkedRegulatoryCase() ? 'regulatory' : 'overview')
+  const [section, setSection] = useState<Section>(() => linkedRegulatoryCase() ? 'regulatory' : /^(google|microsoft)-connected$/.test(new URLSearchParams(window.location.search).get('integration') ?? '') ? 'organization' : 'overview')
   const [navigationVersion, setNavigationVersion] = useState(0)
   const [contractPartyId, setContractPartyId] = useState<string | undefined>()
   // Contacto por el que vienen filtradas facturas, cartera o compras al llegar

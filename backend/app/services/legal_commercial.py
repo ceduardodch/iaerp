@@ -40,7 +40,7 @@ from app.schemas.notifications import (
     NotificationBillingScheduleCreate,
     NotificationBillingScheduleUpdate,
 )
-from app.services import billing, crm_integrations, storage
+from app.services import billing, crm_integrations, email_claims, storage
 
 _DUPLICATE_BILLING_SCHEDULE_CONSTRAINT = "uq_party_billing_schedules_party_day_frequency"
 
@@ -304,6 +304,50 @@ async def _version_for_update(
     return version
 
 
+async def reserve_contract_email(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    contract_id: uuid.UUID,
+    version_id: uuid.UUID,
+    data: ContractEmailSend,
+    idempotency_key: str,
+) -> email_claims.ReservedEmail | None:
+    contract = await _contract(session, context, contract_id)
+    version = await session.scalar(
+        select(ContractVersion).where(
+            ContractVersion.id == version_id,
+            ContractVersion.contract_id == contract_id,
+            ContractVersion.tenant_id == context.tenant_id,
+        )
+    )
+    if version is None:
+        raise HTTPException(404, "Contract version not found")
+    if version.status != "DRAFT" or not version.sent_artifact_object_key:
+        return None  # The common UOW may still have a completed receipt to replay.
+    party = await session.scalar(
+        select(Party).where(
+            Party.id == contract.party_id,
+            Party.tenant_id == context.tenant_id,
+            Party.active.is_(True),
+        )
+    )
+    if party is None or not party.email:
+        raise HTTPException(422, "Customer email is required")
+    # No row lock is taken until reserve acquires Tenant, matching the UOW order.
+    return await email_claims.reserve(
+        session,
+        context,
+        operation="commercial.contract_versions.email",
+        idempotency_key=idempotency_key,
+        request_payload={
+            "contract_id": str(contract_id),
+            "version_id": str(version_id),
+            **data.model_dump(mode="json"),
+        },
+    )
+
+
 async def send_contract_email(
     session: AsyncSession,
     context: AuthContext,
@@ -311,6 +355,7 @@ async def send_contract_email(
     contract_id: uuid.UUID,
     version_id: uuid.UUID,
     data: ContractEmailSend,
+    mail_claim: email_claims.ReservedEmail | None = None,
 ) -> ContractVersion:
     contract = await _contract(session, context, contract_id)
     version = await _version_for_update(session, context, contract_id, version_id)
@@ -326,9 +371,10 @@ async def send_contract_email(
     if party is None or not party.email:
         raise HTTPException(status_code=422, detail="Customer email is required")
     pdf = await storage.download_artifact(object_key=version.sent_artifact_object_key)
-    sent = await crm_integrations.send_google_email_with_thread(
+    sent = await email_claims.send(
         session,
         context,
+        mail_claim,
         recipient=party.email,
         subject=data.subject,
         message=data.message,
@@ -354,7 +400,7 @@ async def sync_contract_email(
     contract = await _contract(session, context, contract_id)
     version = await _version_for_update(session, context, contract_id, version_id)
     if not version.gmail_thread_id or not version.gmail_message_id:
-        raise HTTPException(status_code=422, detail="This contract has no Gmail thread")
+        raise HTTPException(status_code=422, detail="This contract has no email conversation")
     party = await session.scalar(
         select(Party).where(
             Party.id == contract.party_id,
@@ -363,7 +409,7 @@ async def sync_contract_email(
     )
     if party is None or not party.email:
         raise HTTPException(status_code=422, detail="Customer email is required")
-    checked, message_senders, pdfs = await crm_integrations.google_thread_pdfs(
+    checked, message_senders, pdfs = await crm_integrations.email_thread_pdfs(
         session,
         context,
         thread_id=version.gmail_thread_id,

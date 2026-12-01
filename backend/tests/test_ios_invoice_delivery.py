@@ -25,16 +25,21 @@ from app.models.platform import AuditEvent, OutboxEvent, TenantFiscalSettings
 from app.services import billing, crm_integrations
 from app.workers import sri_transmission
 from app.workers.outbox import OutboxMessage
+from tests.mailbox_helpers import seed_google_mailbox
 from tests.test_billing_api import auth, token_for
-from tests.test_ios_permissions import TENANT_A, TENANT_B, claims, membership, oidc_signer
+from tests.test_ios_permissions import TENANT_A, TENANT_B, USER_A, claims, membership, oidc_signer
 from tests.test_legal_commercial_simple import _billing_masters
 
 
 @pytest_asyncio.fixture
-async def delivery_case(client, monkeypatch):
+async def delivery_case(client, monkeypatch, request):
     web = await token_for(client, "a@iaerp.local", TENANT_A, ["invoices:read", "invoices:write"])
     await membership(TENANT_B, ["owner"])
     async with SessionFactory() as session, session.begin():
+        # Most cases replace Gmail's transport, while preserving its real account pin.
+        # The Grok preflight explicitly requests the absent-mailbox variant.
+        if getattr(request, "param", "connected") == "connected":
+            await seed_google_mailbox(session, tenant_id=TENANT_A, user_id=USER_A)
         party, est, point, _, _ = await _billing_masters(session, suffix="902")
         key = "0" * 23 + "2" + "0" * 25
         doc = SalesDocument(
@@ -385,7 +390,10 @@ async def test_web_acceptance_with_lost_response_blocks_mobile_retry(
     )
 
 
-@pytest.mark.parametrize("issuer", ["ios", "grok"])
+@pytest.mark.parametrize(
+    "issuer,delivery_case", [("ios", "connected"), ("grok", "disconnected")],
+    indirect=["delivery_case"], ids=["ios", "grok"],
+)
 async def test_draft_issue_authorization_and_email_cycle(
     client, delivery_case, monkeypatch, issuer
 ):

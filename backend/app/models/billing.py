@@ -304,7 +304,7 @@ class InvoiceEmailDispatch(TimestampMixin, Base):
     provider_reference: Mapped[str] = mapped_column(String(100), primary_key=True)
     # Address and filenames at confirmation time. Provider messageId is set only on acceptance.
     envelope: Mapped[dict[str, Any]] = mapped_column(JSON)
-    provider_message_id: Mapped[str | None] = mapped_column(String(200))
+    provider_message_id: Mapped[str | None] = mapped_column(String(512))
 
 
 class DocumentArtifact(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, Base):

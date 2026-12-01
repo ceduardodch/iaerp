@@ -227,6 +227,7 @@ class GmailIntegrationRead(APIModel):
 class GmailSyncResult(APIModel):
     """Resultado de una operación de sincronización Gmail."""
 
+    has_more: bool = False
     messages_processed: int
     activities_created: int
     leads_matched: int
@@ -251,9 +252,9 @@ class LeadWithPartyCreate(APIModel):
     """Crear un lead junto con su Party asociado."""
 
     party_name: str = Field(min_length=1, max_length=200)
-    party_identification_type: Literal[
-        "RUC", "CEDULA", "PASSPORT", "FINAL_CONSUMER"
-    ] = "FINAL_CONSUMER"
+    party_identification_type: Literal["RUC", "CEDULA", "PASSPORT", "FINAL_CONSUMER"] = (
+        "FINAL_CONSUMER"
+    )
     party_identification_number: str | None = Field(default=None, min_length=1, max_length=30)
     party_email: str | None = Field(default=None, max_length=320)
     party_phone: str | None = Field(default=None, max_length=40)
@@ -279,6 +280,11 @@ class LeadWithPartyCreate(APIModel):
 
 
 class IntegrationStatusRead(APIModel):
+    microsoft_connected: bool = False
+    microsoft_email: str | None = None
+    microsoft_last_sync_at: datetime | None = None
+    microsoft_configuration_available: bool = False
+    email_provider: Literal["MICROSOFT", "GOOGLE"] | None = None
     google_connected: bool
     google_email: str | None = None
     google_last_sync_at: datetime | None = None
@@ -291,6 +297,10 @@ class IntegrationStatusRead(APIModel):
     evolution_configuration_available: bool
     whatsapp_crm_provider: Literal["META", "EVOLUTION"]
     whatsapp_collections_provider: Literal["META", "EVOLUTION"]
+
+
+class MicrosoftAuthorizationRead(APIModel):
+    authorization_url: str
 
 
 class GoogleAuthorizationRead(APIModel):

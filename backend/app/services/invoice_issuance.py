@@ -44,16 +44,17 @@ async def _check_email_delivery(
     except ValidationError as exc:
         raise HTTPException(422, "Invoice customer has no valid registered email") from exc
     alias = await session.scalar(
-        select(TenantFiscalSettings.invoice_email_from_address)
-        .where(TenantFiscalSettings.tenant_id == context.tenant_id)
+        select(TenantFiscalSettings.invoice_email_from_address).where(
+            TenantFiscalSettings.tenant_id == context.tenant_id
+        )
     )
     try:
         if alias and address.validate_python(alias).casefold() != alias.casefold():
-            raise HTTPException(422, "Google Workspace sender address is invalid")
-        sender = await crm_integrations.configured_google_sender(session, context, alias=alias)
+            raise HTTPException(422, "Email sender address is invalid")
+        sender = await crm_integrations.configured_email_sender(session, context, alias=alias)
         address.validate_python(sender.address)
     except ValidationError as exc:
-        raise HTTPException(422, "Google Workspace sender address is invalid") from exc
+        raise HTTPException(422, "Email sender address is invalid") from exc
     report = await session.scalar(
         select(BillingProposal.id).where(
             BillingProposal.tenant_id == context.tenant_id,
@@ -86,7 +87,7 @@ async def _preflight_sender(
             session, context, invoice_id, issue=True
         )
         sender = await _check_email_delivery(session, context, document)
-        await crm_integrations.verify_google_sender_alias(session, context, sender)
+        await crm_integrations.verify_email_sender_alias(session, context, sender)
         return sender
 
 

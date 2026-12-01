@@ -10,6 +10,7 @@ from app.db.session import SessionFactory, engine
 from app.models.billing import DocumentArtifact, SalesDocument, Sequence
 from app.models.platform import AuditEvent, OutboxEvent
 from app.models.receivables import CollectionReminder, Receivable, ReceivableInstallment
+from tests.mailbox_helpers import seed_google_mailbox
 
 TENANT_A = uuid.UUID("11111111-1111-4111-8111-111111111111")
 TENANT_B = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -226,6 +227,9 @@ async def test_authorized_invoice_email_requires_confirmation_and_attaches_ride_
     assert created.status_code == 201, created.text
     document_id = uuid.UUID(created.json()["id"])
     async with SessionFactory() as session:
+        await seed_google_mailbox(
+            session, tenant_id=TENANT_A, user_id=uuid.UUID("22222222-2222-4222-8222-222222222222")
+        )
         document = await session.get(SalesDocument, document_id)
         assert document is not None
         document.status = "AUTHORIZED"

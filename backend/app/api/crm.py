@@ -1,11 +1,23 @@
 import hashlib
 import json
+import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from urllib.parse import parse_qs, urlsplit
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,7 +57,14 @@ from app.schemas.crm import (
     WhatsAppIntegrationUpdate,
     WhatsAppRoutingUpdate,
 )
-from app.services import action_queue, crm, crm_integrations, social_campaigns
+from app.services import (
+    action_queue,
+    crm,
+    crm_integrations,
+    email_claims,
+    microsoft_mail,
+    social_campaigns,
+)
 from app.services.unit_of_work import execute_idempotent
 
 router = APIRouter(prefix="/crm", tags=["crm"])
@@ -72,6 +91,134 @@ async def post_google_authorize(
 ) -> GoogleAuthorizationRead:
     return GoogleAuthorizationRead(
         authorization_url=await crm_integrations.google_authorization_url(context)
+    )
+
+
+def _microsoft_oauth_cookie(state: str) -> tuple[str, bool]:
+    secure = urlsplit(microsoft_mail.settings.MICROSOFT_OAUTH_REDIRECT_URI or "").scheme == "https"
+    prefix = "__Host-" if secure else ""
+    # Never interpolate untrusted state directly into an HTTP header. In HTTPS
+    # the __Host- prefix also forbids Domain and requires Secure + Path=/.
+    name = prefix + "iaerp_ms_oauth_" + hashlib.sha256(state.encode()).hexdigest()[:24]
+    return name, secure
+
+
+def _clear_microsoft_oauth_cookie(response: Response, state: str) -> None:
+    name, secure = _microsoft_oauth_cookie(state)
+    response.delete_cookie(name, path="/", secure=secure, httponly=True, samesite="lax")
+
+
+@router.post("/integrations/microsoft/authorize", response_model=GoogleAuthorizationRead)
+async def post_microsoft_authorize(
+    response: Response,
+    context: Annotated[AuthContext, Depends(require_scopes("communications:write"))],
+) -> GoogleAuthorizationRead:
+    response.headers["Cache-Control"] = "no-store"
+    nonce = secrets.token_urlsafe(32)
+    authorization_url = await microsoft_mail.microsoft_authorization_url(
+        context,
+        browser_nonce=nonce,
+    )
+    states = parse_qs(urlsplit(authorization_url).query).get("state", [])
+    if len(states) != 1 or not 16 <= len(states[0]) <= 256:
+        raise HTTPException(502, "Microsoft 365 returned an invalid authorization flow")
+    name, secure = _microsoft_oauth_cookie(states[0])
+    response.set_cookie(
+        name,
+        nonce,
+        max_age=600,
+        path="/",
+        secure=secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return GoogleAuthorizationRead(authorization_url=authorization_url)
+
+
+@router.get("/integrations/microsoft/callback", include_in_schema=False)
+async def get_microsoft_callback(
+    request: Request,
+    session: Session,
+    state: str = Query(min_length=16, max_length=256),
+    code: str | None = Query(default=None, min_length=1, max_length=8192),
+    error: str | None = Query(default=None, max_length=200),
+) -> RedirectResponse:
+    try:
+        if error or code is None:
+            raise HTTPException(400, "No se autorizó Microsoft 365. Vuelve a conectar tu cuenta.")
+        name, _ = _microsoft_oauth_cookie(state)
+        await microsoft_mail.complete_microsoft_oauth(
+            session,
+            state=state,
+            code=code,
+            browser_nonce=request.cookies.get(name),
+        )
+        await session.commit()
+    except HTTPException as exc:
+        cleanup = Response()
+        _clear_microsoft_oauth_cookie(cleanup, state)
+        exc.headers = {
+            **(exc.headers or {}),
+            "Set-Cookie": cleanup.headers["set-cookie"],
+            "Cache-Control": "no-store",
+        }
+        raise
+    response = RedirectResponse(
+        url="/?integration=microsoft-connected#empresa",
+        headers={"Cache-Control": "no-store"},
+    )
+    _clear_microsoft_oauth_cookie(response, state)
+    return response
+
+
+@router.delete("/integrations/microsoft", response_model=IntegrationStatusRead)
+async def delete_microsoft_integration(
+    idempotency_key: IdempotencyKey,
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("communications:write"))],
+) -> dict[str, object]:
+    if context.actor_type != "USER":
+        raise HTTPException(403, "Solo una persona puede cambiar su cuenta de correo.")
+
+    async def disconnect() -> tuple[str, dict[str, object]]:
+        await microsoft_mail.disconnect_microsoft(session, context)
+        status = await crm_integrations.integration_status(session, context)
+        return context.actor_id, status.model_dump(mode="json", by_alias=True)
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="email.microsoft.disconnect",
+        idempotency_key=idempotency_key,
+        request_payload={},
+        action="email.microsoft.disconnected",
+        entity_type="email_integration",
+        callback=disconnect,
+    )
+
+
+@router.post("/email/sync/now", response_model=GmailSyncResult)
+async def post_email_sync_now(
+    idempotency_key: IdempotencyKey,
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("communications:write"))],
+) -> dict[str, object]:
+    if context.actor_type != "USER":
+        raise HTTPException(403, "Solo una persona puede sincronizar su buzón.")
+
+    async def synchronize() -> tuple[str, dict[str, object]]:
+        result = await crm_integrations.sync_email_inbox(session, context)
+        return context.actor_id, result.model_dump(mode="json", by_alias=True)
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="email.sync",
+        idempotency_key=idempotency_key,
+        request_payload={},
+        action="email.synchronized",
+        entity_type="email_integration",
+        callback=synchronize,
     )
 
 
@@ -647,15 +794,11 @@ async def receive_evolution_whatsapp_webhook(
 @router.get("/action-queue", response_model=ActionQueueRead)
 async def get_action_queue(
     session: Session,
-    context: Annotated[
-        AuthContext, Depends(require_scopes("receivables:read", "leads:read"))
-    ],
+    context: Annotated[AuthContext, Depends(require_scopes("receivables:read", "leads:read"))],
     cooldown_days: Annotated[int, Query(ge=1, le=90, alias="cooldownDays")] = (
         action_queue.DEFAULT_COOLDOWN_DAYS
     ),
-    limit: Annotated[int, Query(ge=1, le=action_queue.MAX_LIMIT)] = (
-        action_queue.DEFAULT_LIMIT
-    ),
+    limit: Annotated[int, Query(ge=1, le=action_queue.MAX_LIMIT)] = (action_queue.DEFAULT_LIMIT),
 ) -> ActionQueueRead:
     """Bandeja única de candidatos a WhatsApp: cobranza vencida + prospección.
 
@@ -893,6 +1036,19 @@ async def post_lead_message(
             detail="Service accounts may not send lead messages",
         )
 
+    claim = None
+    if data.channel == "EMAIL":
+        lead = await crm.get_lead(session, context, lead_id)
+        if not lead.party.email or not data.subject:
+            raise HTTPException(422, "Email recipient and subject are required")
+        claim = await email_claims.reserve(
+            session,
+            context,
+            operation="leads.send_message",
+            idempotency_key=idempotency_key,
+            request_payload={"lead_id": str(lead_id), **data.model_dump(mode="json")},
+        )
+
     async def send() -> tuple[str, dict[str, object]]:
         lead = await crm.get_lead(session, context, lead_id)
         if data.channel == "EMAIL":
@@ -900,13 +1056,27 @@ async def post_lead_message(
                 raise HTTPException(status_code=422, detail="Lead contact has no email")
             if not data.subject:
                 raise HTTPException(status_code=422, detail="Email subject is required")
-            await crm_integrations.send_google_email(
-                session,
-                context,
-                recipient=lead.party.email,
-                subject=data.subject,
-                message=data.message,
-            )
+            if claim is None:
+                if (await crm_integrations.email_connection_identity(session, context)).startswith(
+                    "MICROSOFT:"
+                ):
+                    raise HTTPException(409, "La conexión cambió. Vuelve a revisar el envío.")
+                await crm_integrations.send_email(
+                    session,
+                    context,
+                    recipient=lead.party.email,
+                    subject=data.subject,
+                    message=data.message,
+                )
+            else:
+                await email_claims.send(
+                    session,
+                    context,
+                    claim,
+                    recipient=lead.party.email,
+                    subject=data.subject,
+                    message=data.message,
+                )
         else:
             if not lead.party.phone:
                 raise HTTPException(status_code=422, detail="Lead contact has no phone")

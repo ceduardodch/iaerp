@@ -38,6 +38,10 @@ x-backend-environment: &backend-environment
   EVOLUTION_API_BASE_URL: http://evolution:8080
   EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
   PUBLIC_API_URL: https://iaerp.b2b.com.ec/api/v1
+  MICROSOFT_TENANT_ID: ${MICROSOFT_TENANT_ID:-}
+  MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+  MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+  MICROSOFT_OAUTH_REDIRECT_URI: https://iaerp.b2b.com.ec/api/v1/crm/integrations/microsoft/callback
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   GOOGLE_OAUTH_REDIRECT_URI: https://iaerp.b2b.com.ec/api/v1/crm/integrations/google/callback

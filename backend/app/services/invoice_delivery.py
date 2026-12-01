@@ -1,4 +1,4 @@
-"""Fiscal invoice delivery. Gmail never runs before the durable claim commits."""
+"""Fiscal invoice delivery. Mail never runs before the durable claim commits."""
 
 import hashlib
 import uuid
@@ -93,10 +93,10 @@ async def _prepare(
 ) -> tuple[billing.InvoiceEmailDelivery, InvoiceEmailPreviewRead]:
     await require_production(session, context, document_id)
     delivery = await billing.prepare_invoice_email(session, context, document_id)
-    mailbox = await crm_integrations.prepare_google_sender(session, context)
+    mailbox = await crm_integrations.prepare_email_sender(session, context)
     if not delivery.sender_address:
         if not mailbox:
-            raise HTTPException(422, "Google Workspace sender is missing")
+            raise HTTPException(422, "Email sender is missing")
         delivery = replace(delivery, sender_address=mailbox)
     if delivery.report_object_key and not delivery.report_sha256:
         raise HTTPException(422, "Approved report checksum is missing")
@@ -106,6 +106,7 @@ async def _prepare(
             "tenant": context.tenant_id,
             "invoice": document_id,
             "mailbox": mailbox,
+            "mailConnection": await crm_integrations.email_connection_identity(session, context),
             "preview": preview.model_dump(mode="json", exclude={"preview_digest"}),
             "artifacts": [
                 (k, a.id, a.version, a.object_key, a.sha256)
@@ -153,11 +154,13 @@ async def _historical_mcp_receipt(
     session: AsyncSession, context: AuthContext, document_id: uuid.UUID
 ) -> dict[str, object] | None:
     completed = await session.scalar(
-        select(InvoiceEmailDispatch.provider_message_id).where(
+        select(InvoiceEmailDispatch.provider_message_id)
+        .where(
             InvoiceEmailDispatch.tenant_id == context.tenant_id,
             InvoiceEmailDispatch.document_id == document_id,
             InvoiceEmailDispatch.provider_message_id.is_not(None),
-        ).limit(1)
+        )
+        .limit(1)
     )
     if completed is not None:
         # Completed claims are permanent and will be checked again under the tenant lock.
@@ -165,10 +168,14 @@ async def _historical_mcp_receipt(
 
     # The old receipt binds the invoice to its actual recipient only through a hash.
     # Since the dispatch migration this operation no longer creates idempotency rows.
-    created_at = select(SalesDocument.created_at).where(
-        SalesDocument.tenant_id == context.tenant_id,
-        SalesDocument.id == document_id,
-    ).scalar_subquery()
+    created_at = (
+        select(SalesDocument.created_at)
+        .where(
+            SalesDocument.tenant_id == context.tenant_id,
+            SalesDocument.id == document_id,
+        )
+        .scalar_subquery()
+    )
     receipts = await session.stream(
         select(IdempotencyRecord.request_hash, IdempotencyRecord.response_body)
         .where(
@@ -259,6 +266,15 @@ async def _finish(
 async def _reconcile_pending(
     session: AsyncSession, context: AuthContext, reference: str
 ) -> InvoiceEmailRead | None:
+    row = await session.get(InvoiceEmailDispatch, (context.tenant_id, reference))
+    if row is None:
+        return None
+    expected = row.envelope.get("mailMailbox") or row.envelope.get("mailConnection")
+    current = await crm_integrations.email_mailbox_identity(session, context)
+    if (expected is not None and expected != current) or (
+        expected is None and current.startswith("MICROSOFT:")
+    ):
+        return None
     try:
         message_id = await crm_integrations.find_sent_reference(session, context, reference)
     except (httpx.HTTPError, HTTPException, ValueError):
@@ -326,12 +342,18 @@ async def send_registered_invoice(
 ) -> InvoiceEmailRead:
     try:
         return await send_email(
-            session, context, document_id, recipient=None, digest=None, key=key, mcp_delivery=True,
+            session,
+            context,
+            document_id,
+            recipient=None,
+            digest=None,
+            key=key,
+            mcp_delivery=True,
         )
     except HTTPException as exc:
         if exc.detail != "invoice_email_pending":
             raise
-        # Recover only this caller's MCP request. Gmail lookup never sends a message.
+        # Recover only this caller's MCP request. Mail lookup never sends a message.
         claim = await session.scalar(
             select(InvoiceEmailDispatch).where(
                 InvoiceEmailDispatch.tenant_id == context.tenant_id,
@@ -383,6 +405,20 @@ async def send_email(
         request_hash = _mcp_email_hash(document_id)
     if session.in_transaction():
         await session.rollback()
+    # A committed reservation is enough to reject a second send without waiting
+    # for the first provider round trip to release its account-change lock.
+    async with session.begin():
+        pending_reference = await session.scalar(
+            select(InvoiceEmailDispatch.provider_reference)
+            .where(
+                InvoiceEmailDispatch.tenant_id == context.tenant_id,
+                InvoiceEmailDispatch.document_id == document_id,
+                InvoiceEmailDispatch.provider_message_id.is_(None),
+            )
+            .limit(1)
+        )
+        if pending_reference is not None:
+            raise HTTPException(409, "invoice_email_pending")
     historical_receipt = None
     if mcp_delivery:
         # Legacy rows are immutable. Release this read transaction before serializing
@@ -459,7 +495,8 @@ async def send_email(
         recipient_hash = hashlib.sha256(recipient.encode()).hexdigest()
         if not resend:
             matching_claims = (
-                invoice_claims if mcp_delivery
+                invoice_claims
+                if mcp_delivery
                 else invoice_claims.where(InvoiceEmailDispatch.recipient_hash == recipient_hash)
             )
             delivered = await session.scalar(
@@ -476,7 +513,8 @@ async def send_email(
                     )
                 existing_receipt = (
                     InvoiceEmailRead.model_validate(historical_receipt)
-                    if historical_receipt else None
+                    if historical_receipt
+                    else None
                 )
             else:
                 existing_receipt = await _web_receipt(session, context, document_id, recipient)
@@ -495,6 +533,10 @@ async def send_email(
             provider_reference=reference,
             envelope={
                 "recipient": recipient,
+                "mailConnection": await crm_integrations.email_connection_identity(
+                    session, context
+                ),
+                "mailMailbox": await crm_integrations.email_mailbox_identity(session, context),
                 "senderAddress": preview.sender_address,
                 "senderName": preview.sender_name,
                 "attachmentNames": preview.attachment_names,
@@ -502,11 +544,17 @@ async def send_email(
         )
         session.add(claim)
         await _audit(session, context, claim, "invoice.email_requested")
-    # The claim survives timeouts, process death and a lost database commit after Gmail accepted.
+    # The claim survives timeouts, process death and a lost database commit after acceptance.
     # Only the owner of this new claim can reach the single provider call.
     try:
         sent = await billing.send_prepared_invoice(
-            session, context, delivery, recipient, attachments, provider_reference=reference
+            session,
+            context,
+            delivery,
+            recipient,
+            attachments,
+            provider_reference=reference,
+            expected_connection=claim.envelope["mailConnection"],
         )
     except crm_integrations.GoogleSendRejected as exc:
         await session.rollback()
