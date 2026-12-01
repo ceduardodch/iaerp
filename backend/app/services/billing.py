@@ -1660,7 +1660,7 @@ async def send_prepared_invoice(
     *,
     provider_reference: str | None = None,
 ) -> InvoiceEmailRead:
-    message_id = await crm_integrations.send_google_email(
+    message_id = await crm_integrations.send_email(
         session,
         context,
         recipient=recipient,

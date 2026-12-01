@@ -75,7 +75,7 @@ export function LeadDetailModal({
   })
 
   /**
-   * Envío real por Gmail. El endpoint `/messages` despacha el correo y deja la
+   * Envío real desde la cuenta de correo activa. El endpoint `/messages` despacha el correo y deja la
    * actividad; `/activities` solo deja la actividad. El modal antes usaba el
    * segundo, así que desde el kanban no había forma de escribirle al lead.
    */
@@ -220,7 +220,7 @@ export function LeadDetailModal({
                 </ErpButton>
               </div>
               <p className="fine-print">
-                Sale por Gmail desde la cuenta conectada y queda en el historial.
+                Sale desde la cuenta de correo activa y queda en el historial.
               </p>
               {sendMessage.error ? (
                 <p className="form-error" role="alert">

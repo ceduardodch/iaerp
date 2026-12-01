@@ -77,6 +77,7 @@ from app.schemas.receivables import (
     RetentionXmlPreviewItem,
     RetentionXmlPreviewRead,
 )
+from app.services import email_claims
 from app.services.collection_email import render_collection_email
 from app.services.tax.formatting import format_amount
 from app.services.unit_of_work import append_audit
@@ -2262,6 +2263,7 @@ async def send_real_reminder(
     *,
     receivable_id: uuid.UUID,
     reminder: ReminderInput,
+    mail_claim: email_claims.ReservedEmail | None = None,
 ) -> CollectionReminder:
     from datetime import UTC, datetime
 
@@ -2352,14 +2354,30 @@ async def send_real_reminder(
                 party_name=party.name,
                 body_override=reminder.message,
             )
-            record.provider_message_id = await crm_integrations.send_google_email(
-                session,
-                context,
-                recipient=recipient,
-                subject=subject,
-                message=message,
-                html_message=html_message,
-            )
+            if mail_claim is not None:
+                sent = await email_claims.send(
+                    session,
+                    context,
+                    mail_claim,
+                    recipient=recipient,
+                    subject=subject,
+                    message=message,
+                    html_message=html_message,
+                )
+                record.provider_message_id = sent.message_id
+            else:
+                if (await crm_integrations.email_connection_identity(session, context)).startswith(
+                    "MICROSOFT:"
+                ):
+                    raise HTTPException(409, "La conexión cambió. Vuelve a revisar el envío.")
+                record.provider_message_id = await crm_integrations.send_email(
+                    session,
+                    context,
+                    recipient=recipient,
+                    subject=subject,
+                    message=message,
+                    html_message=html_message,
+                )
         elif channel == "WHATSAPP":
             record.provider_message_id = await crm_integrations.send_whatsapp_message(
                 session,
@@ -2376,6 +2394,8 @@ async def send_real_reminder(
         record.sent_at = datetime.now(UTC)
         record.attempts = 1
     except HTTPException as exc:
+        if exc.detail == "email_send_pending":
+            raise
         record.status = "FAILED"
         record.delivery_status = "FAILED"
         record.attempts = 1

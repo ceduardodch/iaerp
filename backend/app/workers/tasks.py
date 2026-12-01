@@ -24,6 +24,7 @@ from app.workers.campaigns import (
 from app.workers.celery_app import celery_app
 from app.workers.collections import (
     COLLECTION_REMINDER_DUE_EVENT,
+    consume_scheduled_reminder,
     handle_collection_reminder_due,
 )
 from app.workers.collections import (
@@ -128,6 +129,8 @@ def consume_event(
         correlation_id=correlation_id,
         attempts=attempts,
     )
+    if event_type == COLLECTION_REMINDER_DUE_EVENT:
+        return _run(consume_scheduled_reminder(message))
     if event_type == NATIVE_REMINDER_EVENT:
         return _run(deliver_collection_email(message.tenant_id, uuid.UUID(message.aggregate_id)))
     if event_type == RECOVERY_REQUESTED_EVENT:

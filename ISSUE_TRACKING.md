@@ -1,5 +1,7 @@
 # Issue Tracking - Sesión por Sesión
 
+> 2026-12-01 · Microsoft 365 preparado y validado localmente para facturas, cobranza, CRM y contratos. Publicación autorizada el 2026-12-01; promoción en curso. Pendientes registro/consentimiento Entra y prueba con el buzón real. [Evidencia](docs/validation/microsoft365-20261201.md).
+
 > 2026-11-27 · Compras y Tributario admiten revisar servicios digitales pagados al exterior. Pendientes publicación, corrección documental del vencimiento histórico y conciliación del 104 y ATS del período. [Estado](docs/STATUS.md).
 
 > 2026-11-26 · ISD recibido implementado y probado con datos sintéticos. Tras la publicación, verificar el expediente contra el XML autorizado del banco. Si ya existe un registro anterior en cero, reprocesar su evidencia con una nueva clave de idempotencia para actualizar la misma fila. [Estado](docs/STATUS.md).

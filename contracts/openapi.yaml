@@ -11,6 +11,78 @@ servers:
 security:
   - oauth2: []
 paths:
+  /crm/integrations:
+    get:
+      operationId: getMailIntegrations
+      security:
+      - oauth2:
+        - communications:read
+      responses:
+        '200':
+          description: Resultado de la cuenta de correo de la empresa y usuario activos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailIntegrationStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /crm/integrations/microsoft/authorize:
+    post:
+      operationId: authorizeMicrosoftMail
+      security:
+      - oauth2:
+        - communications:write
+      responses:
+        '200':
+          description: Resultado de la cuenta de correo de la empresa y usuario activos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailAuthorization'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /crm/integrations/microsoft:
+    delete:
+      operationId: disconnectMicrosoftMail
+      security:
+      - oauth2:
+        - communications:write
+      responses:
+        '200':
+          description: Resultado de la cuenta de correo de la empresa y usuario activos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailIntegrationStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+  /crm/email/sync/now:
+    post:
+      operationId: synchronizeSelectedMailbox
+      security:
+      - oauth2:
+        - communications:write
+      responses:
+        '200':
+          description: Resultado de la cuenta de correo de la empresa y usuario activos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailSyncResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
   /context:
     get:
       operationId: getContext
@@ -2609,6 +2681,146 @@ components:
         type: string
         format: uuid
   schemas:
+    MailIntegrationStatus:
+      properties:
+        microsoftConnected:
+          default: false
+          title: Microsoftconnected
+          type: boolean
+        microsoftEmail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Microsoftemail
+        microsoftLastSyncAt:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          default: null
+          title: Microsoftlastsyncat
+        microsoftConfigurationAvailable:
+          default: false
+          title: Microsoftconfigurationavailable
+          type: boolean
+        emailProvider:
+          anyOf:
+          - enum:
+            - MICROSOFT
+            - GOOGLE
+            type: string
+          - type: 'null'
+          default: null
+          title: Emailprovider
+        googleConnected:
+          title: Googleconnected
+          type: boolean
+        googleEmail:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Googleemail
+        googleLastSyncAt:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          default: null
+          title: Googlelastsyncat
+        googleConfigurationAvailable:
+          title: Googleconfigurationavailable
+          type: boolean
+        whatsappConnected:
+          title: Whatsappconnected
+          type: boolean
+        whatsappPhone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Whatsappphone
+        whatsappMetaConnected:
+          title: Whatsappmetaconnected
+          type: boolean
+        whatsappEvolutionConnected:
+          title: Whatsappevolutionconnected
+          type: boolean
+        whatsappEvolutionPhone:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Whatsappevolutionphone
+        evolutionConfigurationAvailable:
+          title: Evolutionconfigurationavailable
+          type: boolean
+        whatsappCrmProvider:
+          enum:
+          - META
+          - EVOLUTION
+          title: Whatsappcrmprovider
+          type: string
+        whatsappCollectionsProvider:
+          enum:
+          - META
+          - EVOLUTION
+          title: Whatsappcollectionsprovider
+          type: string
+      required:
+      - googleConnected
+      - googleConfigurationAvailable
+      - whatsappConnected
+      - whatsappMetaConnected
+      - whatsappEvolutionConnected
+      - evolutionConfigurationAvailable
+      - whatsappCrmProvider
+      - whatsappCollectionsProvider
+      title: IntegrationStatusRead
+      type: object
+    MailAuthorization:
+      properties:
+        authorizationUrl:
+          title: Authorizationurl
+          type: string
+      required:
+      - authorizationUrl
+      title: GoogleAuthorizationRead
+      type: object
+    MailSyncResult:
+      description: Resultado de una operación de sincronización Gmail.
+      properties:
+        hasMore:
+          default: false
+          title: Hasmore
+          type: boolean
+        messagesProcessed:
+          title: Messagesprocessed
+          type: integer
+        activitiesCreated:
+          title: Activitiescreated
+          type: integer
+        leadsMatched:
+          title: Leadsmatched
+          type: integer
+        errors:
+          items:
+            type: string
+          title: Errors
+          type: array
+        lastSyncAt:
+          format: date-time
+          title: Lastsyncat
+          type: string
+      required:
+      - messagesProcessed
+      - activitiesCreated
+      - leadsMatched
+      - errors
+      - lastSyncAt
+      title: GmailSyncResult
+      type: object
     Body_post_document_regulatory_cases__case_id__documents_post:
       properties:
         role:

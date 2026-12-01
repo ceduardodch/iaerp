@@ -19,7 +19,7 @@ from app.models.receivables import (
     Receivable,
     ReceivableInstallment,
 )
-from app.services import crm_integrations
+from app.services import crm_integrations, email_claims
 from app.services.collection_email import render_collection_email
 from app.services.receivables import (
     compute_installment_balance,
@@ -138,6 +138,7 @@ async def handle_collection_reminder_due(
     message: OutboxMessage,
     *,
     now: datetime | None = None,
+    mail_claim: email_claims.ReservedEmail | None = None,
 ) -> None:
     now = now or datetime.now(UTC)
     try:
@@ -210,7 +211,7 @@ async def handle_collection_reminder_due(
         )
         return
 
-    integration = await crm_integrations.google_integration_for_tenant(session, reminder.tenant_id)
+    integration = await crm_integrations.email_integration_for_tenant(session, reminder.tenant_id)
     context = AuthContext(
         actor_id=str(integration.user_id) if integration else str(uuid.UUID(int=0)),
         actor_type="SYSTEM",
@@ -245,7 +246,7 @@ async def handle_collection_reminder_due(
             return
         if reminder.channel == "EMAIL":
             if integration is None:
-                raise RuntimeError("Google Workspace is not connected")
+                raise RuntimeError("No hay una cuenta de correo conectada")
             if installment is not None:
                 due_date = installment.due_date
             else:
@@ -290,14 +291,30 @@ async def handle_collection_reminder_due(
                 due_date=due_date,
                 as_of=now.astimezone(FISCAL_TZ).date(),
             )
-            reminder.provider_message_id = await crm_integrations.send_google_email(
-                session,
-                context,
-                recipient=reminder.recipient,
-                subject=subject,
-                message=email_text,
-                html_message=html_message,
-            )
+            if mail_claim is not None:
+                sent = await email_claims.send(
+                    session,
+                    context,
+                    mail_claim,
+                    recipient=reminder.recipient,
+                    subject=subject,
+                    message=email_text,
+                    html_message=html_message,
+                )
+                reminder.provider_message_id = sent.message_id
+            else:
+                if (await crm_integrations.email_connection_identity(session, context)).startswith(
+                    "MICROSOFT:"
+                ):
+                    raise RuntimeError("La conexión cambió. Vuelve a revisar el envío.")
+                reminder.provider_message_id = await crm_integrations.send_email(
+                    session,
+                    context,
+                    recipient=reminder.recipient,
+                    subject=subject,
+                    message=email_text,
+                    html_message=html_message,
+                )
         else:
             reminder.provider_message_id = await crm_integrations.send_whatsapp_message(
                 session,
@@ -309,8 +326,12 @@ async def handle_collection_reminder_due(
             )
     except Exception as exc:
         detail = getattr(exc, "detail", str(exc))
-        reminder.status = "FAILED"
-        reminder.delivery_status = "FAILED"
+        if detail == "email_send_pending":
+            reminder.status = "PROCESSING"
+            reminder.delivery_status = "UNCERTAIN"
+        else:
+            reminder.status = "FAILED"
+            reminder.delivery_status = "FAILED"
         reminder.error_message = str(detail)[:1000]
     else:
         reminder.status = "SENT"
@@ -323,3 +344,49 @@ async def run_collection_scheduler() -> None:
     while True:
         await dispatch_due_reminders_once()
         await asyncio.sleep(60)
+
+
+async def consume_scheduled_reminder(message: OutboxMessage) -> bool:
+    """Reserve a Microsoft email before the inbox handler's business transaction."""
+    from app.workers.outbox import consume_once
+
+    claim = None
+    async with SessionFactory() as session:
+        reminder = await session.scalar(
+            select(CollectionReminder).where(
+                CollectionReminder.tenant_id == message.tenant_id,
+                CollectionReminder.id == uuid.UUID(message.aggregate_id),
+                CollectionReminder.native_confirmation.is_(None),
+            )
+        )
+        if reminder is not None and reminder.channel == "EMAIL":
+            integration = await crm_integrations.email_integration_for_tenant(
+                session,
+                message.tenant_id,
+            )
+            if integration is not None:
+                context = AuthContext(
+                    actor_id=str(integration.user_id),
+                    actor_type="SYSTEM",
+                    tenant_id=message.tenant_id,
+                    roles=frozenset({"scheduler"}),
+                    scopes=frozenset({"communications:write"}),
+                    token_id="collection-scheduler",
+                )
+                claim = await email_claims.reserve(
+                    session,
+                    context,
+                    operation="collections.scheduled_email",
+                    idempotency_key=str(reminder.id),
+                    request_payload={"reminder_id": str(reminder.id)},
+                )
+
+    async def handle(session: AsyncSession, event: OutboxMessage) -> None:
+        await handle_collection_reminder_due(session, event, mail_claim=claim)
+
+    return await consume_once(
+        consumer_name=CONSUMER_NAME,
+        message=message,
+        handler=handle,
+        serialize_tenant=True,
+    )

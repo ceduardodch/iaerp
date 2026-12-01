@@ -28,6 +28,7 @@ from app.models.crm import (
     GmailIntegration,
     Lead,
     LeadActivity,
+    MicrosoftIntegration,
     WhatsAppIntegration,
     WhatsAppRoutingPolicy,
 )
@@ -41,7 +42,9 @@ from app.schemas.crm import (
     WhatsAppIntegrationUpdate,
     WhatsAppRoutingUpdate,
 )
+from app.services import microsoft_mail
 from app.services.fiscal_settings import decrypt_secret, encrypt_secret
+from app.services.unit_of_work import append_audit
 
 settings = get_settings()
 GOOGLE_SCOPES = (
@@ -121,6 +124,7 @@ async def integration_status(session: AsyncSession, context: AuthContext) -> Int
             GmailIntegration.active.is_(True),
         )
     )
+    microsoft = await microsoft_mail.integration_for_actor(session, context)
     whatsapp = await session.scalar(
         select(WhatsAppIntegration).where(
             WhatsAppIntegration.tenant_id == context.tenant_id,
@@ -135,6 +139,11 @@ async def integration_status(session: AsyncSession, context: AuthContext) -> Int
     )
     routing = await _routing_for_tenant(session, context.tenant_id)
     return IntegrationStatusRead(
+        microsoft_connected=bool(microsoft and microsoft.refresh_token_encrypted),
+        microsoft_email=microsoft.email if microsoft else None,
+        microsoft_last_sync_at=microsoft.last_sync_at if microsoft else None,
+        microsoft_configuration_available=microsoft_mail.configured(),
+        email_provider="MICROSOFT" if microsoft else "GOOGLE" if google else None,
         google_connected=bool(google and google.refresh_token_encrypted),
         google_email=google.email if google else None,
         google_last_sync_at=google.last_sync_at if google else None,
@@ -151,6 +160,8 @@ async def integration_status(session: AsyncSession, context: AuthContext) -> Int
 
 
 async def google_authorization_url(context: AuthContext) -> str:
+    if context.actor_type != "USER" or "communications:write" not in context.scopes:
+        raise HTTPException(403, "Solo una persona puede conectar su cuenta de correo.")
     if not _google_configured():
         raise HTTPException(status_code=503, detail="Google OAuth is not configured")
     state = secrets.token_urlsafe(32)
@@ -163,6 +174,8 @@ async def google_authorization_url(context: AuthContext) -> str:
                 {
                     "tenant_id": str(context.tenant_id),
                     "user_id": context.actor_id,
+                    "roles": sorted(context.roles),
+                    "scopes": sorted(context.scopes),
                 }
             ),
         )
@@ -213,7 +226,28 @@ async def complete_google_oauth(session: AsyncSession, *, state: str, code: str)
         )
         profile_response.raise_for_status()
     tenant_id = uuid.UUID(payload["tenant_id"])
+    from app.models.platform import Membership, Tenant, User
+
+    await session.scalar(select(Tenant.id).where(Tenant.id == tenant_id).with_for_update())
     user_id = uuid.UUID(payload["user_id"])
+    member = await session.scalar(
+        select(Membership)
+        .join(User)
+        .join(Tenant)
+        .where(
+            Membership.tenant_id == tenant_id,
+            Membership.user_id == user_id,
+            Membership.active.is_(True),
+            User.active.is_(True),
+            Tenant.active.is_(True),
+        )
+    )
+    if (
+        member is None
+        or sorted(member.roles) != payload.get("roles")
+        or "communications:write" not in payload.get("scopes", [])
+    ):
+        raise HTTPException(403, "El permiso para conectar el correo ya no está vigente.")
     entity = await session.scalar(
         select(GmailIntegration).where(
             GmailIntegration.tenant_id == tenant_id,
@@ -240,6 +274,38 @@ async def complete_google_oauth(session: AsyncSession, *, state: str, code: str)
         seconds=int(tokens.get("expires_in", 3600))
     )
     entity.active = True
+    from app.models.crm import MicrosoftIntegration
+
+    microsoft = await session.scalar(
+        select(MicrosoftIntegration).where(
+            MicrosoftIntegration.tenant_id == tenant_id,
+            MicrosoftIntegration.user_id == user_id,
+        )
+    )
+    if microsoft is not None:
+        microsoft.active = False
+    from app.services.email_accounts import select_scheduler_account
+
+    await select_scheduler_account(session, tenant_id=tenant_id, user_id=user_id, provider="GOOGLE")
+    await session.flush()
+    context = AuthContext(
+        actor_id=str(user_id),
+        actor_type="USER",
+        tenant_id=tenant_id,
+        roles=frozenset(member.roles),
+        scopes=frozenset(payload["scopes"]),
+        token_id="google-oauth",
+    )
+    await append_audit(
+        session,
+        context=context,
+        action="communications.google.connect",
+        entity_type="GmailIntegration",
+        entity_id=str(entity.id),
+        correlation_id=str(uuid.uuid4()),
+        idempotency_key=hashlib.sha256(state.encode()).hexdigest(),
+        details={"provider": "GOOGLE"},
+    )
     await session.flush()
 
 
@@ -456,10 +522,15 @@ async def configured_google_sender(
     }
     if not entity.email or send_scopes.isdisjoint(entity.scopes_granted):
         raise HTTPException(422, "Google Workspace sender or send permission is missing")
-    fingerprint = hashlib.sha256(json.dumps([
-        str(entity.id), sorted(entity.scopes_granted),
-        entity.refresh_token_encrypted or entity.access_token_encrypted,
-    ]).encode()).hexdigest()
+    fingerprint = hashlib.sha256(
+        json.dumps(
+            [
+                str(entity.id),
+                sorted(entity.scopes_granted),
+                entity.refresh_token_encrypted or entity.access_token_encrypted,
+            ]
+        ).encode()
+    ).hexdigest()
     sender = GoogleInvoiceSender(entity.email, alias or entity.email, fingerprint)
     if sender.address.casefold() != sender.mailbox.casefold() and {
         "https://mail.google.com/",
@@ -642,7 +713,7 @@ async def prepare_google_sender(session: AsyncSession, context: AuthContext) -> 
     return integration.email
 
 
-async def find_sent_reference(
+async def find_google_sent_reference(
     session: AsyncSession, context: AuthContext, reference: str
 ) -> str | None:
     """Only search the original sender's Sent folder for the reserved Message-ID."""
@@ -1186,3 +1257,143 @@ async def process_evolution_whatsapp_webhook(
     )
     await session.flush()
     return 1
+
+
+# Provider-neutral entry points retain the Gmail adapter for existing accounts.
+# Imports are local to avoid a cycle while constructing the shared result types.
+async def email_connection_identity(session: AsyncSession, context: AuthContext) -> str:
+    from app.services.email_accounts import connection_identity
+
+    return await connection_identity(session, context)
+
+
+async def email_integration_for_tenant(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+) -> GmailIntegration | MicrosoftIntegration | None:
+    from app.services.email_accounts import integration_for_tenant
+
+    return await integration_for_tenant(session, tenant_id)
+
+
+async def configured_email_sender(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    alias: str | None = None,
+) -> GoogleInvoiceSender:
+    from app.services.email_accounts import configured_sender
+
+    return await configured_sender(session, context, alias=alias)
+
+
+async def verify_email_sender_alias(
+    session: AsyncSession,
+    context: AuthContext,
+    sender: GoogleInvoiceSender,
+) -> None:
+    from app.services.email_accounts import verify_sender_alias
+
+    await verify_sender_alias(session, context, sender)
+
+
+async def prepare_email_sender(session: AsyncSession, context: AuthContext) -> str | None:
+    from app.services.email_accounts import prepare_sender
+
+    return await prepare_sender(session, context)
+
+
+async def find_sent_reference(
+    session: AsyncSession,
+    context: AuthContext,
+    reference: str,
+) -> str | None:
+    from app.services.email_accounts import find_sent_reference as find
+
+    return await find(session, context, reference)
+
+
+async def send_email(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    recipient: str,
+    subject: str,
+    message: str,
+    html_message: str | None = None,
+    attachments: list[tuple[str, str, bytes]] | None = None,
+    sender_address: str | None = None,
+    sender_name: str | None = None,
+    reply_to: str | None = None,
+    provider_reference: str | None = None,
+) -> str:
+    from app.services.email_accounts import send_email as send
+
+    return await send(
+        session,
+        context,
+        recipient=recipient,
+        subject=subject,
+        message=message,
+        html_message=html_message,
+        attachments=attachments,
+        sender_address=sender_address,
+        sender_name=sender_name,
+        reply_to=reply_to,
+        provider_reference=provider_reference,
+    )
+
+
+async def send_email_with_thread(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    recipient: str,
+    subject: str,
+    message: str,
+    html_message: str | None = None,
+    attachments: list[tuple[str, str, bytes]] | None = None,
+    sender_address: str | None = None,
+    sender_name: str | None = None,
+    reply_to: str | None = None,
+    provider_reference: str | None = None,
+) -> GoogleSentMessage:
+    from app.services.email_accounts import send_email_with_thread as send
+
+    return await send(
+        session,
+        context,
+        recipient=recipient,
+        subject=subject,
+        message=message,
+        html_message=html_message,
+        attachments=attachments,
+        sender_address=sender_address,
+        sender_name=sender_name,
+        reply_to=reply_to,
+        provider_reference=provider_reference,
+    )
+
+
+async def email_thread_pdfs(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    thread_id: str,
+    max_bytes: int,
+) -> tuple[int, list[tuple[str, str]], list[GoogleThreadPdf]]:
+    from app.services.email_accounts import thread_pdfs
+
+    return await thread_pdfs(session, context, thread_id=thread_id, max_bytes=max_bytes)
+
+
+async def sync_email_inbox(session: AsyncSession, context: AuthContext) -> GmailSyncResult:
+    from app.services.email_accounts import sync_inbox
+
+    return await sync_inbox(session, context)
+
+
+async def email_mailbox_identity(session: AsyncSession, context: AuthContext) -> str:
+    from app.services.email_accounts import mailbox_identity
+
+    return await mailbox_identity(session, context)

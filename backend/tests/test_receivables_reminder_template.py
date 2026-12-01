@@ -39,7 +39,7 @@ BANK_BLOCK = "PRODUBANCO\nBTOB SAS\nCUENTA CORRIENTE\n27059028731\ncontabilidad@
 
 def _context() -> AuthContext:
     return AuthContext(
-        actor_id="tester@iaerp.local",
+        actor_id="22222222-2222-4222-8222-222222222222",
         actor_type="USER",
         tenant_id=TENANT_A,
         roles=frozenset(),
@@ -256,17 +256,13 @@ async def test_tenant_without_bank_details_does_not_invent_an_account(sent_email
     assert "PRODUBANCO" not in body
 
 
-async def test_scheduled_manual_email_uses_receivable_context(
-    monkeypatch, sent_emails
-) -> None:
+async def test_scheduled_manual_email_uses_receivable_context(monkeypatch, sent_emails) -> None:
     receivable_id = await _seed_receivable_with_policy()
 
     async def fake_google_integration(session, tenant_id):
         return SimpleNamespace(user_id=uuid.uuid4())
 
-    monkeypatch.setattr(
-        crm_integrations, "google_integration_for_tenant", fake_google_integration
-    )
+    monkeypatch.setattr(crm_integrations, "google_integration_for_tenant", fake_google_integration)
     async with SessionFactory() as session, session.begin():
         reminder = await receivables.send_real_reminder(
             session,
@@ -312,9 +308,7 @@ async def test_scheduled_manual_email_uses_oldest_open_installment(
     async def fake_google_integration(session, tenant_id):
         return SimpleNamespace(user_id=uuid.uuid4())
 
-    monkeypatch.setattr(
-        crm_integrations, "google_integration_for_tenant", fake_google_integration
-    )
+    monkeypatch.setattr(crm_integrations, "google_integration_for_tenant", fake_google_integration)
     async with SessionFactory() as session, session.begin():
         first = await session.scalar(
             select(ReceivableInstallment).where(
@@ -341,7 +335,7 @@ async def test_scheduled_manual_email_uses_oldest_open_installment(
                 movement_type="PAYMENT",
                 amount=Decimal("100.00"),
                 effective_date=date(2026, 6, 1),
-                actor_id="tester@iaerp.local",
+                actor_id="22222222-2222-4222-8222-222222222222",
             )
         )
         reminder = await receivables.send_real_reminder(
@@ -391,9 +385,7 @@ async def test_scheduled_message_is_skipped_when_account_was_paid(
         sent_whatsapp.append(kwargs["recipient"])
         return "fake-whatsapp-id"
 
-    monkeypatch.setattr(
-        crm_integrations, "google_integration_for_tenant", fake_google_integration
-    )
+    monkeypatch.setattr(crm_integrations, "google_integration_for_tenant", fake_google_integration)
     monkeypatch.setattr(crm_integrations, "send_whatsapp_message", fake_send_whatsapp)
     async with SessionFactory() as session, session.begin():
         installment = await session.scalar(
@@ -421,7 +413,7 @@ async def test_scheduled_message_is_skipped_when_account_was_paid(
                 movement_type="PAYMENT",
                 amount=installment.amount,
                 effective_date=date(2026, 7, 1),
-                actor_id="tester@iaerp.local",
+                actor_id="22222222-2222-4222-8222-222222222222",
             )
         )
         reminder_id = reminder.id
@@ -492,7 +484,7 @@ async def test_collection_history_keeps_sent_message_and_human_contact(sent_emai
                 channel="CALL", outcome="PROMISE_TO_PAY", note="Confirma pago el viernes."
             ),
         )
-        assert contact.actor_id == "tester@iaerp.local"
+        assert contact.actor_id == "22222222-2222-4222-8222-222222222222"
         history = await receivables.list_collection_history(
             session, _context(), receivable_id=receivable_id
         )

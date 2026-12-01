@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import SecretStr, field_validator, model_validator
@@ -59,6 +60,10 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str | None = None
     GOOGLE_CLIENT_SECRET: SecretStr | None = None
     GOOGLE_OAUTH_REDIRECT_URI: str | None = None
+    MICROSOFT_CLIENT_ID: str | None = None
+    MICROSOFT_CLIENT_SECRET: SecretStr | None = None
+    MICROSOFT_TENANT_ID: UUID | None = None
+    MICROSOFT_OAUTH_REDIRECT_URI: str | None = None
     WHATSAPP_GRAPH_VERSION: str = "v23.0"
     # Evolution se hospeda/controla a nivel de plataforma. Nunca se acepta una
     # URL de backend enviada por un tenant.
@@ -127,6 +132,32 @@ class Settings(BaseSettings):
     MINIO_SECURE: bool = False
     MINIO_REGION: str = "us-east-1"
     MINIO_DOCUMENTS_BUCKET: str = "iaerp-documents"
+
+    @field_validator("MICROSOFT_TENANT_ID", mode="before")
+    @classmethod
+    def microsoft_empty_directory(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("MICROSOFT_OAUTH_REDIRECT_URI")
+    @classmethod
+    def microsoft_callback_uri(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        parsed = urlsplit(value)
+        if (
+            parsed.username
+            or parsed.password
+            or parsed.fragment
+            or parsed.query
+            or not parsed.netloc
+            or not (
+                parsed.scheme == "https"
+                or parsed.scheme == "http"
+                and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        ):
+            raise ValueError("Microsoft callback requires HTTPS or a local loopback URL")
+        return value
 
     @field_validator("GROK_ANALYSIS_TENANT_IDS", mode="before")
     @classmethod

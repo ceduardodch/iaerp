@@ -21,6 +21,7 @@ from app.models.crm import (
     LeadStatus,
     MetaAdsIntegration,
     MetaWebhookAttempt,
+    MicrosoftIntegration,
     SocialCampaign,
     SocialCampaignMetricDaily,
     SocialCampaignPolicy,
@@ -28,6 +29,7 @@ from app.models.crm import (
     WhatsAppIntegration,
     WhatsAppRoutingPolicy,
 )
+from app.models.email import EmailRoutingPolicy, EmailSendClaim
 from app.models.legal_commercial import (
     AwsConsumptionCut,
     BillingProposal,
@@ -118,7 +120,10 @@ __all__ = [
     "EmissionPoint",
     "ExpenseRecognitionRule",
     "Establishment",
+    "EmailSendClaim",
+    "EmailRoutingPolicy",
     "GmailIntegration",
+    "MicrosoftIntegration",
     "EvolutionWhatsAppIntegration",
     "WhatsAppIntegration",
     "WhatsAppRoutingPolicy",

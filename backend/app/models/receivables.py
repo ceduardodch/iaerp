@@ -312,7 +312,7 @@ class CollectionReminder(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin,
     # El proveedor puede confirmar entrega o lectura. Nunca se infiere desde
     # un envío exitoso: UNKNOWN significa que el canal no lo reportó.
     native_confirmation: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    provider_message_id: Mapped[str | None] = mapped_column(String(200))
+    provider_message_id: Mapped[str | None] = mapped_column(String(512))
     delivery_status: Mapped[str] = mapped_column(String(20), default="UNKNOWN")
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

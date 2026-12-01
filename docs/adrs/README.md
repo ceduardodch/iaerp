@@ -35,3 +35,5 @@ sustituya.
 | [0028](0028-ios-alta-catalogos.md) | Alta de clientes y productos desde el iPhone | Publicación sujeta a revisión y CI |
 | [0029](0029-ios-emision-correo.md) | Emisión y correo reales desde el iPhone | Publicación sujeta a revisión y CI |
 | [0030](0030-ios-cobranza-individual.md) | Cobranza individual desde el iPhone | Revisión de negocio, UI/UX y QA |
+
+| [0031](0031-microsoft365-mail.md) | Correo Microsoft 365 con reservas de envío y selección por empresa | Accepted para desarrollo; publicación pendiente |
