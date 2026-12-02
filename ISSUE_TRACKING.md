@@ -1,6 +1,6 @@
 # Issue Tracking - Sesión por Sesión
 
-> 2026-12-01 · Microsoft 365 publicado con PR #120 (`d461522`); candidato con CI y revisiones verdes. CI/Coolify `46758600626` correcto tras repetir sólo el despliegue fallido (código 255); revisión, salud, esquema y panel nuevo verificados. Registro Entra creado con aceptación autorizada de sus políticas; permisos delegados preparados e identificadores en Coolify. Credencial guardada por el usuario y comprobada en Production; despliegue de configuración correcto (intento 3), Microsoft exige aprobación administrativa (AADSTS90094); pendiente autorización del consentimiento y conexión del buzón. [Evidencia](docs/validation/microsoft365-20261201.md).
+> 2026-12-01 · Microsoft 365 conectado en producción tras PR #120 (`d461522`). Consentimiento administrativo autorizado y concedido; el usuario corrigió Value en Production. El intento 4 de Coolify se cortó con código 255 durante el arranque; el intento 5 recuperó la web y completó la publicación. Salud/API/web correctos. OAuth real conectó el buzón migrado y desactivó Google para usuario/empresa. Lectura verificada: 111 conversaciones y 0 actividades nuevas. Entrega de prueba pendiente de autorización del destinatario. [Evidencia](docs/validation/microsoft365-20261201.md).
 
 > 2026-11-27 · Compras y Tributario admiten revisar servicios digitales pagados al exterior. Pendientes publicación, corrección documental del vencimiento histórico y conciliación del 104 y ATS del período. [Estado](docs/STATUS.md).
 
