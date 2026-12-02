@@ -34,7 +34,7 @@ test('Resumen anual abre primero con104 vigente, 12meses, diferencias y subtotal
   await expect(table.locator('tfoot')).toContainText('2/12 meses · subtotal conocido')
   await expect(table.locator('tfoot')).toContainText('$700,00')
   await expect(page.getByRole('button', { name: 'Generar ATS', exact: true })).toBeHidden()
-  await page.screenshot({ path: `/private/tmp/iaerp-tax-summary-${testInfo.project.name}.png`, fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('iaerp-tax-summary.png'), fullPage: true })
   expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 })

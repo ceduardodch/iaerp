@@ -43,7 +43,7 @@ test('Carga múltiple muestra resultados por archivo y reintenta sólo fallidos 
   await expect(page.getByRole('alert')).toContainText('Archivo temporalmente no disponible')
   await expect(page.getByLabel('Tipo de documento para acuse.pdf', { exact: true })).toBeDisabled()
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.scrollTo(0, 0) })
-  await page.screenshot({ path: `/private/tmp/iaerp-regulatory-upload-${testInfo.project.name}.png`, fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('iaerp-regulatory-upload.png'), fullPage: true })
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   failing = false
   await page.getByRole('button', { name: 'Reintentar pendientes', exact: true }).click()
@@ -118,7 +118,7 @@ test('Borrar carpeta confirma alcance, restaura foco al cancelar y conserva clav
   await dialog.getByRole('button', { name: 'Borrar', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('contiene documentos')
   await expect(opener).toBeVisible()
-  await page.screenshot({ path: `/private/tmp/iaerp-regulatory-delete-${testInfo.project.name}.png`, fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('iaerp-regulatory-delete.png'), fullPage: true })
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
   blocked = false
   await dialog.getByRole('button', { name: 'Borrar', exact: true }).click()

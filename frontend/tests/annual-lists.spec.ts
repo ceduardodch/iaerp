@@ -50,7 +50,7 @@ for (const endpoint of ['invoices', 'payables'] as const) {
     await expect(page.getByText('2 registros', { exact: true })).toBeVisible()
     await expect(page.getByText(endpoint === 'invoices' ? 'nov' : 'Compra nov', { exact: true })).toBeVisible()
     expect(requests.filter((r) => r.month).map((r) => r.month)).toEqual(['2026-11'])
-    await page.screenshot({ path: `/private/tmp/iaerp-${endpoint}-annual-${testInfo.project.name}.png`, fullPage: true })
+    await page.screenshot({ path: testInfo.outputPath(`iaerp-${endpoint}-annual.png`), fullPage: true })
     const january = page.locator('summary').filter({ hasText: 'enero de 2026' })
     await january.focus()
     await page.keyboard.press('Enter')
