@@ -46,4 +46,10 @@ y las revisiones del candidato.
 - Build y lint frontend correctos, con tres avisos previos. Revisión independiente
   del alcance completo sin P0/P1: 34 E2E anuales y 18 de Tributario/Expedientes.
 
-Pendientes de cierre: CI y publicación. Sólo datos sintéticos en pruebas y capturas.
+Publicado por PR #122 y ajuste de CI en PR #123. Sólo datos sintéticos en
+pruebas y capturas. La validación pública confirmó las consultas anuales en el
+esquema, autenticación obligatoria, web nueva y recursos de Compras/Facturas.
+Los nueve jobs del intento 1 del flujo 46943814359 constan correctos, incluido Coolify;
+el estado global sufrió una cancelación tardía por un reintento duplicado
+reactivado durante el incidente de GitHub. Ver el cierre de
+[Tributario y Expedientes](tax-regulatory-20261202.md).
