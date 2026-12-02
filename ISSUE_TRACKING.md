@@ -1,6 +1,6 @@
 # Issue Tracking - Sesión por Sesión
 
-> 2026-12-01 · Microsoft 365 preparado y validado localmente para facturas, cobranza, CRM y contratos. Publicación autorizada el 2026-12-01; promoción en curso en el PR #120; 186 regresiones de la revisión pasan y CI final pendiente. Pendientes registro/consentimiento Entra y prueba con el buzón real. [Evidencia](docs/validation/microsoft365-20261201.md).
+> 2026-12-01 · Microsoft 365 publicado con PR #120 (`d461522`); candidato con CI y revisiones verdes. CI/Coolify `46758600626` correcto tras repetir sólo el despliegue fallido (código 255); revisión, salud, esquema y panel nuevo verificados. Pendientes registro Entra con aceptación de sus políticas, secreto y conexión del buzón real. [Evidencia](docs/validation/microsoft365-20261201.md).
 
 > 2026-11-27 · Compras y Tributario admiten revisar servicios digitales pagados al exterior. Pendientes publicación, corrección documental del vencimiento histórico y conciliación del 104 y ATS del período. [Estado](docs/STATUS.md).
 
