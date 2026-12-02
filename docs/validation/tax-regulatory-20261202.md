@@ -63,3 +63,22 @@ de la copia aislada, sin tomar la instalación editable de la copia principal.
 
 Pendientes: CI y publicación.
 No se borraron carpetas ni se adjuntaron archivos productivos.
+
+## Promoción y concurrencia de CI
+
+PR #122 integrado en `main` como `cf84199`; su código de aplicación coincide
+con el candidato local. El CI de `release` 46934945330 terminó correctamente:
+512 recorridos de interfaz en Linux, cuatro omitidos OIDC, 8,8 minutos, y
+seguridad correcta. Servidor, OIDC, contratos, migraciones y configuración ya
+habían pasado en el candidato de las mismas fuentes de aplicación.
+
+Una ejecución atrasada de `pull_request` (46935842397, revisión `fb00d7d`)
+arrancó tras el merge con checkout de `main` y compartió el grupo de
+concurrencia con la publicación 46935614701, que quedó cancelada antes de
+Coolify. Se detuvo la ejecución vieja; el reintento quedó en cola sin jobs. La corrección de
+CI separa grupos `pr` y `ref` con el nombre del evento, incluso si falta el
+payload del PR. Push y ejecución manual de una misma rama conservan su grupo;
+permisos y compuertas de despliegue no cambian. Revisiones independientes de
+plataforma y QA. Se usa el [comportamiento documentado de los PR fusionados](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request).
+
+La aplicación todavía espera la publicación por el flujo oficial corregido.

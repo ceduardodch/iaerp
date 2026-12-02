@@ -7,7 +7,7 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Listados anuales, Tributario y Expedientes, 2 de diciembre, validación local.**
+- **Listados anuales, Tributario y Expedientes, 2 de diciembre, integrado en main y en publicación.**
   Facturas y Compras agrupan por mes, muestran el total completo del año y
   permiten cambiar de ejercicio. Tributario se ordena en pestañas y añade la
   matriz enero-diciembre basada en la presentación 104 vigente, con diferencias
@@ -16,7 +16,11 @@ alcance y las decisiones.
   resultados por archivo. Se conserva la copia principal con cambios ajenos.
   Revisiones independientes sin P0/P1; 1.223 pruebas backend y 512 recorridos
   de interfaz correctos (30 y 4 omisiones previas, respectivamente). Tipos,
-  contratos, lint y build correctos. CI y publicación aún pendientes. [Listados](validation/annual-lists-20261202.md),
+  contratos, lint y build correctos. PR #122 integrado como `cf84199`; CI de
+  interfaz/seguridad de release correcto en 46934945330. La promoción quedó
+  cancelada por una corrida atrasada del PR que compartió grupo con main.
+  Se corrige el grupo de concurrencia para aislar siempre los PR, sin cambiar
+  permisos ni controles. Publicación todavía pendiente. [Listados](validation/annual-lists-20261202.md),
   [Tributario y Expedientes](validation/tax-regulatory-20261202.md),
   [reglas fiscales y de conservación](adrs/0012-tax-module-scope.md).
 
