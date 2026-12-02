@@ -19,8 +19,6 @@ permissions:
   contents: read
 
 concurrency:
-  # A delayed merged-PR event may resolve github.ref to main. Keep its group
-  # separate even when GitHub omits the pull_request payload.
   group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && 'pr' || 'ref' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
