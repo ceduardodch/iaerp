@@ -1311,3 +1311,24 @@ main#main-content { width: min(100%, var(--page-max-width)); margin: 0 auto; pad
 
 /* Aviso de listado filtrado por contacto. */
 .party-filter-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin: 0 0 1rem; padding: .6rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-md, .25rem); background: rgba(216,239,133,.28); font-size: .85rem; }
+
+/* Annual document lists share the same total, year control and native disclosures. */
+.annual-document-total { display: grid; gap: .2rem; text-align: right; min-width: 0; }
+.annual-document-total strong { font-variant-numeric: tabular-nums; font-size: 1.3rem; line-height: 1.25; overflow-wrap: anywhere; }
+.annual-total-label { color: var(--muted); font-size: .78rem; }
+.annual-year-select { min-width: 10rem; }
+.annual-month > summary::after { content: none; }
+.annual-month .month-group-title { display: inline-flex; gap: .5rem; align-items: center; }
+.annual-month-chevron { flex: 0 0 auto; }
+.annual-month[open] > summary .annual-month-chevron { transform: rotate(90deg); }
+.annual-month .month-group-summary { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem .75rem; }
+.annual-month .month-group-summary span { white-space: nowrap; }
+.annual-list-retry { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .75rem 0; }
+@media (max-width: 640px) {
+  .annual-document-total { text-align: left; }
+  .annual-document-total strong { font-size: 1.1rem; }
+  .annual-month > summary { flex-wrap: wrap; }
+  .annual-month .month-group-summary { justify-content: flex-start; padding-inline-start: 1.6rem; }
+}
+.annual-month-loading { padding: .75rem 1rem; }
+.annual-month-pagination { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .75rem 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }

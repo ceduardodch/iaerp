@@ -1,3 +1,4 @@
+import { decimalLabel, fiscalYear } from './utils/annualDocuments'
 import { linkedRegulatoryCase, replaceRegulatoryLink } from './utils/regulatoryLink'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock, DollarSign, FileText, History, Mail, MessageSquare, Pencil, Receipt, ShoppingCart } from 'lucide-react'
@@ -16,6 +17,7 @@ import {
 import {
   apiRequest,
   fetchAllLeads,
+  fetchAnnualDocumentOverview,
   idempotencyKey,
   type AccountItem,
   type AccountItemStatus,
@@ -90,6 +92,7 @@ import {
 import { ErpCombobox } from './components/erp/ErpCombobox'
 import { ErpModal } from './components/erp/ErpModal'
 import { ErpConfirmDialog } from './components/erp/ErpConfirmDialog'
+import { AnnualMonthList, AnnualTotal, AnnualYearSelect } from './components/erp/AnnualList'
 import { AnalyticClassificationPicker } from './components/analytics/AnalyticClassificationPicker'
 import { AnalyticClassificationSettings } from './components/analytics/AnalyticClassificationSettings'
 import { BankCreditReviews } from './components/banking/BankCreditReviews'
@@ -2783,6 +2786,7 @@ function InvoiceDetail({
 
 function InvoicesPage({
   token,
+  tenantId,
   customers,
   products,
   taxes,
@@ -2793,6 +2797,7 @@ function InvoicesPage({
   partyFilterId,
 }: {
   token: string
+  tenantId: string
   customers: Party[]
   products: Product[]
   taxes: TaxCategory[]
@@ -2808,22 +2813,15 @@ function InvoicesPage({
   const [archiveTarget, setArchiveTarget] = useState<SalesDocument | null>(null)
   const [archiveReason, setArchiveReason] = useState('Prueba de emisión SRI; comprobante no autorizado.')
   const lastTriggerRef = useRef<HTMLElement | null>(null)
-  // El filtro se resuelve en el servidor: la lista viene acotada a 100, así
-  // que filtrar en el navegador escondería facturas sin avisar.
-  const invoicesQuery = useQuery({
-    queryKey: ['invoices', partyFilterId ?? 'todas'],
-    queryFn: () => apiRequest<SalesDocument[]>(
-      token,
-      partyFilterId ? `/invoices?partyId=${partyFilterId}` : '/invoices'
-    ),
+  const [year, setYear] = useState(fiscalYear)
+  const invoiceParameters = new URLSearchParams({ year: String(year) })
+  if (partyFilterId) invoiceParameters.set('partyId', partyFilterId)
+  const overviewQuery = useQuery({
+    queryKey: ['invoices', tenantId, 'annual-overview', year, partyFilterId ?? 'todas'],
+    queryFn: ({ signal }) => fetchAnnualDocumentOverview(token, 'invoices', invoiceParameters, signal),
   })
-  const invoices = invoicesQuery.data ?? []
-  const invoiceMonths = invoices.reduce<Record<string, SalesDocument[]>>((groups, invoice) => {
-    const key = invoice.issueDate.slice(0, 7)
-    ;(groups[key] ??= []).push(invoice)
-    return groups
-  }, {})
-  const invoiceMonthEntries = Object.entries(invoiceMonths).sort(([left], [right]) => right.localeCompare(left))
+  const invoiceMonthEntries = overviewQuery.data?.months ?? []
+  const reloadInvoices = () => { void queryClient.invalidateQueries({ queryKey: ['invoices', tenantId] }) }
   const partiesById = new Map(customers.map((party) => [party.id, party]))
   const archiveInvoice = useMutation({
     mutationFn: () => {
@@ -2884,6 +2882,7 @@ function InvoicesPage({
         eyebrow="Facturación electrónica"
         title="Facturas"
         subtitle="Emisión SRI, seguimiento de autorización y notas de crédito."
+        meta={<AnnualTotal label="Total de documentos" year={year} data={overviewQuery.data} error={overviewQuery.error} pending={overviewQuery.isPending} filtered={Boolean(partyFilterId)} />}
         actions={
           <>
             <ErpButton
@@ -2901,16 +2900,18 @@ function InvoicesPage({
           </>
         }
       />
+      <ErpToolbar ariaLabel="Año de facturas">
+        <AnnualYearSelect year={year} years={overviewQuery.data?.availableYears} onChange={(next) => { setArchiveTarget(null); setYear(next) }} />
+        <p className="fine-print">Incluye facturas, notas de crédito y sus estados. El total suma los documentos de este año.</p>
+      </ErpToolbar>
       <section className="split-layout erp-list-only">
-        <ErpPanel title="Documentos" count={invoices.length}>
+        <ErpPanel title="Documentos" count={overviewQuery.data?.totalCount}>
+          {overviewQuery.error ? <div className="annual-list-retry"><p className="form-error" role="alert">{overviewQuery.error.message}</p><ErpButton onClick={reloadInvoices}>Volver a cargar</ErpButton></div> : null}
+          {overviewQuery.isPending ? <p aria-busy="true">Cargando documentos de {year}…</p> : null}
           <div className="month-group-list" aria-label="Listado de facturas">
-            {invoiceMonthEntries.map(([month, monthInvoices], index) => <details key={month} className="month-group-accordion" open={index === 0}>
-              <summary>
-                <span className="month-group-title">{new Date(`${month}-01T12:00:00`).toLocaleDateString('es-EC', { month: 'long', year: 'numeric' })}</span>
-                <span className="month-group-summary">{monthInvoices.length} factura{monthInvoices.length === 1 ? '' : 's'} · ${formatAmount(monthInvoices.reduce((total, invoice) => total + Number(invoice.total), 0))}</span>
-              </summary>
+            {!overviewQuery.error && invoiceMonthEntries.map((month, index) => <AnnualMonthList<SalesDocument> key={`${year}-${partyFilterId}-${month.month}`} token={token} tenantId={tenantId} endpoint="invoices" parameters={invoiceParameters} month={month} first={index === 0} noun="documento">{(monthInvoices) => <>
             <ErpDataTable
-          ariaLabel={`Facturas de ${month}`}
+          ariaLabel={`Facturas de ${month.month}`}
           rows={monthInvoices}
           rowKey={(invoice) => invoice.id}
           columns={[
@@ -2921,7 +2922,7 @@ function InvoicesPage({
             { header: 'Cobro', cell: (invoice) => (<><CollectionStatusBadge status={invoice.collectionStatus} /></>) },
             { header: 'Retenciones', cell: (invoice) => (<><ErpStatusBadge tone={Number(invoice.retentionTotal) > 0 ? 'success' : 'neutral'}>{Number(invoice.retentionTotal) > 0 ? `$${formatAmount(invoice.retentionTotal)}` : 'Sin retención'}</ErpStatusBadge></>) },
             { header: 'Clasificaciones', cell: (invoice) => (<>{(invoice.analyticAssignments ?? []).length ? (invoice.analyticAssignments ?? []).map((item) => <small key={item.classificationId}>{item.classificationName}: {item.path.map((part) => part.name).join(' / ')}</small>) : '—'}</>) },
-            { header: 'Total', cell: (invoice) => (<>${formatAmount(invoice.total)}</>) },
+            { header: 'Total', cell: (invoice) => (<>{invoice.currency === 'USD' ? '$' : `${invoice.currency} `}{decimalLabel(invoice.total)}</>) },
             { header: 'Acciones', cell: (invoice) => (<><ErpActionCell>
                         <ErpButton
                           variant="ghost"
@@ -2940,8 +2941,8 @@ function InvoicesPage({
                       </ErpActionCell></>) },
           ]}
         />
-            </details>)}
-            {invoices.length === 0 ? (
+            </>}</AnnualMonthList>)}
+            {overviewQuery.data?.totalCount === 0 && !overviewQuery.error ? (
               <ErpEmptyState
                 title="No hay facturas"
                 description="Crea el primer borrador de factura para comenzar."
@@ -5026,7 +5027,7 @@ function Workspace() {
   // Contacto por el que vienen filtradas facturas, cartera o compras al llegar
   // desde su ficha. Se limpia al navegar a cualquier otra parte.
   const [partyFilterId, setPartyFilterId] = useState<string | undefined>()
-  const [taxInitialTab, setTaxInitialTab] = useState<'month' | 'year'>('month')
+  const [taxInitialTab, setTaxInitialTab] = useState<'month' | 'year'>('year')
   const tokenQuery = useQueries({
     queries: [{
       queryKey: ['auth-token'],
@@ -5066,7 +5067,7 @@ function Workspace() {
         onNavigate={(newSection) => {
           replaceRegulatoryLink('')
           if (newSection !== 'contracts') setContractPartyId(undefined)
-          if (newSection === 'tax') setTaxInitialTab('month')
+          if (newSection === 'tax') setTaxInitialTab('year')
           setPartyFilterId(undefined)
           startTransition(() => {
             setSection(newSection)
@@ -5108,6 +5109,8 @@ function Workspace() {
         {section === 'catalogs' ? <ProductsPage products={products} taxes={taxesQuery.data ?? []} token={token} /> : null}
         {section === 'invoices' ? (
           <InvoicesPage
+            key={contextQuery.data.tenantId}
+            tenantId={contextQuery.data.tenantId}
             partyFilterId={partyFilterId}
             token={token}
             customers={parties.filter((party) => party.roles.includes('CUSTOMER'))}
@@ -5122,7 +5125,7 @@ function Workspace() {
         {section === 'purchases' ? (
           <ErrorBoundary label="Compras">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando compras…" />}>
-              <PurchasesPage token={token} partyFilterId={partyFilterId} context={contextQuery.data} />
+              <PurchasesPage key={contextQuery.data.tenantId} token={token} partyFilterId={partyFilterId} context={contextQuery.data} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
@@ -5176,7 +5179,7 @@ function Workspace() {
         {section === 'tax' ? (
           <ErrorBoundary label="el módulo tributario">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando Tributario…" />}>
-              <TaxPage token={token} initialTab={taxInitialTab} />
+              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} initialTab={taxInitialTab} />
             </Suspense>
           </ErrorBoundary>
         ) : null}

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
+import { mockAnnualDocuments } from './annual-mocks'
 import { pickCombobox } from './combobox'
 import { mockDashboardEndpoints } from './dashboard-mocks'
 import { navigateToSection } from './navigation'
@@ -66,6 +67,7 @@ async function mockApi(page: Page) {
     }],
   }))
   await page.route('**/api/v1/invoices', (route) => route.fulfill({ json: [] }))
+  await mockAnnualDocuments(page, 'invoices', () => [])
 }
 
 async function openInvoiceForm(page: Page) {

@@ -1,5 +1,12 @@
 # Issue Tracking - Sesión por Sesión
 
+> 2026-12-02 · En validación: Facturas y Compras por año con acordeones y total;
+> Tributario en pestañas y matriz mensual del 104 presentado con comparación
+> IAERP; Expedientes con borrado de contenedores vacíos y varios PDF por carga.
+> Revisiones independientes sin P0/P1, 1.223 pruebas backend y 512 de interfaz
+> correctas. Pendientes CI y publicación
+> por el flujo autorizado. [Evidencia](docs/validation/tax-regulatory-20261202.md).
+
 > 2026-12-01 · Microsoft 365 conectado en producción tras PR #120 (`d461522`). Consentimiento administrativo autorizado y concedido; el usuario corrigió Value en Production. El intento 4 de Coolify se cortó con código 255 durante el arranque; el intento 5 recuperó la web y completó la publicación. Salud/API/web correctos. OAuth real conectó el buzón migrado y desactivó Google para usuario/empresa. Lectura verificada: 111 conversaciones y 0 actividades nuevas. Entrega de prueba pendiente de autorización del destinatario. [Evidencia](docs/validation/microsoft365-20261201.md).
 
 > 2026-11-27 · Compras y Tributario admiten revisar servicios digitales pagados al exterior. Pendientes publicación, corrección documental del vencimiento histórico y conciliación del 104 y ATS del período. [Estado](docs/STATUS.md).

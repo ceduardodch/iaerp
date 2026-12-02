@@ -1645,3 +1645,92 @@ export type TaxDocumentDossier = {
   netDifference: string
   notes: string[]
 }
+
+export type AnnualCurrencyTotal = { currency: string; count: number; total: string }
+export type AnnualDocumentMonth = { month: string; count: number; totals: AnnualCurrencyTotal[] }
+export type AnnualDocumentOverview = {
+  year: number
+  availableYears: number[]
+  totalCount: number
+  linkedFiscalDocumentIds?: string[]
+  totals: AnnualCurrencyTotal[]
+  months: AnnualDocumentMonth[]
+}
+
+type AnnualDocumentPage<T> = { items: T[]; nextCursor: string | null }
+
+/** Load every cursor page. A failed or changing page never becomes a partial list. */
+export async function fetchAnnualDocumentRows<T extends { id: string }>(
+  token: string, endpoint: 'invoices' | 'payables', parameters: URLSearchParams,
+  overview: AnnualDocumentOverview, signal: AbortSignal,
+): Promise<T[]> {
+  const groups = await Promise.all(overview.months.map(async (month) => {
+    const items: T[] = []
+    const cursors = new Set<string>()
+    let cursor: string | null = null
+    do {
+      const query = new URLSearchParams(parameters)
+      query.delete('year')
+      query.set('limit', '100')
+      if (cursor) query.set('cursor', cursor)
+      const page: AnnualDocumentPage<T> = await apiRequest(token, `/${endpoint}/annual/${month.month}?${query}`, { signal })
+      items.push(...page.items)
+      if (items.length > month.count) throw new Error('El listado cambió durante la consulta. Vuelve a cargarlo.')
+      cursor = page.nextCursor
+      if (cursor && cursors.has(cursor)) throw new Error('El listado no pudo completarse. Vuelve a cargarlo.')
+      if (cursor) cursors.add(cursor)
+    } while (cursor)
+    if (new Set(items.map((item) => item.id)).size !== month.count || items.length !== month.count) {
+      throw new Error('El listado cambió durante la consulta. Vuelve a cargarlo para ver todos los documentos.')
+    }
+    return items
+  }))
+  const items = groups.flat()
+  if (items.length !== overview.totalCount || new Set(items.map((item) => item.id)).size !== overview.totalCount) throw new Error('El listado está incompleto. Vuelve a cargarlo.')
+  return items
+}
+
+
+export async function fetchAnnualDocumentOverview(
+  token: string, endpoint: 'invoices' | 'payables', parameters: URLSearchParams, signal: AbortSignal,
+): Promise<AnnualDocumentOverview> {
+  const data = await apiRequest<AnnualDocumentOverview>(token, `/${endpoint}/annual?${parameters}`, { signal })
+  if (!data || !Array.isArray(data.months) || !Array.isArray(data.totals) || !Array.isArray(data.availableYears) || !Number.isInteger(data.totalCount)) {
+    throw new Error('No se pudo consultar el resumen anual completo.')
+  }
+  return data
+}
+
+export async function fetchAnnualDocumentMonthPage<T>(
+  token: string, endpoint: 'invoices' | 'payables', parameters: URLSearchParams,
+  month: string, cursor: string | null, signal: AbortSignal,
+): Promise<AnnualDocumentPage<T>> {
+  const query = new URLSearchParams(parameters)
+  query.delete('year')
+  query.set('limit', '100')
+  if (cursor) query.set('cursor', cursor)
+  const page = await apiRequest<AnnualDocumentPage<T>>(token, `/${endpoint}/annual/${month}?${query}`, { signal })
+  if (!Array.isArray(page.items) || !(page.nextCursor === null || typeof page.nextCursor === 'string')) throw new Error('No se pudo completar la página de documentos.')
+  return page
+}
+
+
+export type TaxAnnualAmounts = {
+  salesBase: string | null; purchasesTaxedBase: string | null; purchasesUntaxedBase: string | null;
+  netBase: string | null; receivedIvaWithheld: string | null; emittedIvaWithheld100: string | null;
+  receivedIncomeTaxWithheld: string | null; receivedIsdWithheld: string | null; nonObjectSalesBase: string | null;
+}
+export type TaxAnnualMetricTotal = { amount: string | null; knownAmount: string | null; knownMonths: number }
+export type TaxAnnualTotals = { [K in keyof TaxAnnualAmounts]: TaxAnnualMetricTotal }
+export type TaxAnnualMonth = {
+  month: number; periodId: string | null; periodStatus: string | null;
+  filing: null | { id: string; caseId: string; version: number; filedOn: string; declarationDocumentId: string; fields: Array<{ code: string; label: string; amount: string; page: number }> };
+  declared: TaxAnnualAmounts; recorded: TaxAnnualAmounts; difference: TaxAnnualAmounts;
+  documentCount: number; preliminary: boolean; limitations: string[];
+}
+export type TaxAnnualSummary = {
+  year: number; currency: 'USD'; availableYears: number[]; months: TaxAnnualMonth[];
+  totals: { declared: TaxAnnualTotals; recorded: TaxAnnualTotals; difference: TaxAnnualTotals };
+  mapping: { version: string; sourceUrl: string; verifiedFromYear: number; fieldCodes: Record<string, string[]> };
+  limitations: string[];
+}

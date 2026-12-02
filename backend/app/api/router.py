@@ -25,6 +25,7 @@ from app.models.platform import (
     User,
 )
 from app.models.receivables import CollectionPolicy
+from app.schemas.annual_lists import AnnualInvoicePageRead, AnnualListRead
 from app.schemas.bank_reconciliation import BankStatementImportRead
 from app.schemas.billing import (
     ArtifactDownloadRead,
@@ -120,6 +121,7 @@ from app.schemas.receivables import (
     ReversalInput,
 )
 from app.services import (
+    annual_lists,
     bank_reconciliation,
     billing,
     draft_requests,
@@ -1696,6 +1698,66 @@ async def get_completed_draft_request(
         session, context, idempotency_key
     )
     return InvoiceDraftRequestRead(invoice_id=invoice_id)
+
+
+def _annual_invoice_filters(
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    status: Annotated[
+        str | None,
+        Query(
+            pattern=(
+                "^(DRAFT|READY|SIGNED|RECEIVED|PENDING_AUTHORIZATION|AUTHORIZED|HISTORICAL_ISSUED|"
+                "NOT_AUTHORIZED|REJECTED|FAILED|VOIDED)$"
+            )
+        ),
+    ] = None,
+    party_id: Annotated[uuid.UUID | None, Query(alias="partyId")] = None,
+    document_type: Annotated[
+        str | None, Query(alias="documentType", pattern="^(INVOICE|CREDIT_NOTE)$")
+    ] = None,
+    analytic_value_id: Annotated[
+        list[uuid.UUID] | None, Query(alias="analyticValueId", max_length=20)
+    ] = None,
+    currency: Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")] = None,
+) -> annual_lists.InvoiceListFilters:
+    return annual_lists.InvoiceListFilters(
+        query=q,
+        status=status,
+        party_id=party_id,
+        document_type=document_type,
+        analytic_value_ids=tuple(analytic_value_id or ()),
+        currency=currency,
+    )
+
+
+@router.get("/invoices/annual", response_model=AnnualListRead)
+async def get_annual_invoices(
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("invoices:read"))],
+    filters: Annotated[annual_lists.InvoiceListFilters, Depends(_annual_invoice_filters)],
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+) -> AnnualListRead:
+    """Complete document totals for the selected fiscal calendar year, by currency."""
+    return await annual_lists.invoice_summary(session, context, year=year, filters=filters)
+
+
+@router.get("/invoices/annual/{month}", response_model=AnnualInvoicePageRead)
+async def get_annual_invoice_month(
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("invoices:read"))],
+    filters: Annotated[annual_lists.InvoiceListFilters, Depends(_annual_invoice_filters)],
+    month: Annotated[str, Path(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+    cursor: Annotated[str | None, Query(max_length=80)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AnnualInvoicePageRead:
+    return await annual_lists.invoice_month_page(
+        session,
+        context,
+        month=month,
+        filters=filters,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 @router.get("/invoices", response_model=list[SalesDocumentRead])

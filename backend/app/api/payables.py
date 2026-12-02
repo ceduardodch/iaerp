@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext, require_scopes
 from app.db.session import get_session
+from app.schemas.annual_lists import AnnualPayablePageRead, AnnualPurchaseListRead
 from app.schemas.bank_reconciliation import BankStatementImportRead
 from app.schemas.masters import AnalyticAssignmentsUpdate
 from app.schemas.payables import (
@@ -39,7 +40,7 @@ from app.schemas.payables import (
     PurchaseTaxRuleRead,
     PurchaseTaxRuleUpdate,
 )
-from app.services import bank_reconciliation, payables, purchase_tax_rules
+from app.services import annual_lists, bank_reconciliation, payables, purchase_tax_rules
 from app.services.unit_of_work import execute_idempotent
 
 router = APIRouter(tags=["payables"])
@@ -71,6 +72,67 @@ async def get_payables(
         due_before=due_before,
         analytic_value_ids=analytic_value_id,
         supplier_id=party_id,
+    )
+
+
+def _annual_purchase_filters(
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    status: Annotated[str | None, Query(pattern="^(OPEN|UNPAID|PARTIAL|SETTLED|VOIDED)$")] = None,
+    party_id: Annotated[uuid.UUID | None, Query(alias="partyId")] = None,
+    tax_classification: Annotated[
+        str | None,
+        Query(
+            alias="taxClassification",
+            pattern=("^(DEDUCTIBLE_PENDING_REVIEW|DEDUCTIBLE_CONFIRMED|NON_DEDUCTIBLE)$"),
+        ),
+    ] = None,
+    internal_classification: Annotated[
+        str | None,
+        Query(alias="internalClassification", pattern=("^(PENDING_REVIEW|REAL|DECLARATION_ONLY)$")),
+    ] = None,
+    analytic_value_id: Annotated[
+        list[uuid.UUID] | None, Query(alias="analyticValueId", max_length=20)
+    ] = None,
+    currency: Annotated[str | None, Query(pattern=r"^[A-Z]{3}$")] = None,
+) -> annual_lists.PurchaseListFilters:
+    return annual_lists.PurchaseListFilters(
+        query=q,
+        status=status,
+        party_id=party_id,
+        tax_classification=tax_classification,
+        internal_classification=internal_classification,
+        analytic_value_ids=tuple(analytic_value_id or ()),
+        currency=currency,
+    )
+
+
+@router.get("/payables/annual", response_model=AnnualPurchaseListRead)
+async def get_annual_purchases(
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("payables:read"))],
+    filters: Annotated[annual_lists.PurchaseListFilters, Depends(_annual_purchase_filters)],
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+) -> AnnualPurchaseListRead:
+    """Complete current purchase amounts, excluding voided amounts from the sum."""
+    return await annual_lists.purchase_summary(session, context, year=year, filters=filters)
+
+
+@router.get("/payables/annual/{month}", response_model=AnnualPayablePageRead)
+async def get_annual_purchase_month(
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("payables:read"))],
+    filters: Annotated[annual_lists.PurchaseListFilters, Depends(_annual_purchase_filters)],
+    month: Annotated[str, Path(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")],
+    cursor: Annotated[str | None, Query(max_length=80)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AnnualPayablePageRead:
+    return await annual_lists.purchase_month_page(
+        session,
+        context,
+        month=month,
+        filters=filters,
+        cursor=cursor,
+        limit=limit,
     )
 
 

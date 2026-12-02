@@ -1,3 +1,4 @@
+import { mockAnnualDocuments } from './annual-mocks'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { navigateToSection } from './navigation'
@@ -161,7 +162,7 @@ async function mockApi(page: Page) {
     })
   })
   await page.route('**/api/v1/tax/periods**', (route) => route.fulfill({ json: [] }))
-  await page.route('**/api/v1/tax/purchases', (route) => route.fulfill({ json: purchases }))
+  await page.route(/\/api\/v1\/tax\/purchases(?:\?.*)?$/, (route) => route.fulfill({ json: purchases }))
   await page.route('**/api/v1/analytic-classifications', (route) => route.fulfill({ json: [{
     id: '33333333-4444-4555-8666-777777777777',
     code: 'PROYECTO',
@@ -231,6 +232,13 @@ async function mockApi(page: Page) {
     }
     return route.fulfill({ json: sriReviewed ? [currentBasePayable, reviewedPayable] : [currentBasePayable] })
   })
+  await mockAnnualDocuments(page, 'payables', () => { const currentBasePayable = {
+      ...basePayable,
+      openAmount: bankApplied ? '0.00' : '115.00',
+      status: bankApplied ? 'SETTLED' : 'OPEN',
+      taxClassification: correctedTaxClassification ?? basePayable.taxClassification,
+      internalClassification: correctedInternalClassification ?? basePayable.internalClassification,
+    }; return sriReviewed ? [currentBasePayable, reviewedPayable] : [currentBasePayable] })
   await page.route('**/api/v1/payables/*/classification', async (route) => {
     const payload = route.request().postDataJSON() as { taxClassification: 'DEDUCTIBLE_CONFIRMED' | 'NON_DEDUCTIBLE'; internalClassification: 'REAL' | 'DECLARATION_ONLY' }
     correctedTaxClassification = payload.taxClassification
@@ -339,6 +347,7 @@ test('dashboard muestra el avance anual y abre su detalle directo', async ({ pag
   await expect(page.getByText(/faltan respaldos completos en 2 comprobante/)).toBeVisible()
 
   await page.getByRole('button', { name: 'Ver detalle anual' }).click()
+  await page.locator('.tax-model-disclosure > summary').click()
   await expect(page.getByRole('heading', { name: 'Detalle del año fiscal' })).toBeVisible()
 })
 
@@ -431,6 +440,7 @@ test('Compras selecciona y edita varias compras ya creadas', async ({ page }) =>
   const requestBodies: Record<string, unknown>[] = []
   const requestKeys: string[] = []
   await page.route('**/api/v1/payables', (route) => route.fulfill({ json: [firstPayable, secondPayable] }))
+  await mockAnnualDocuments(page, 'payables', () => [firstPayable, secondPayable])
   await page.route('**/api/v1/payables/classifications/bulk', async (route) => {
     requestBodies.push(route.request().postDataJSON() as Record<string, unknown>)
     requestKeys.push(route.request().headers()['idempotency-key'])
@@ -497,6 +507,7 @@ test('Compras guarda el control interno aunque el uso tributario esté protegido
     issueDate: '2026-02-15', total: '230.00', supportReference: purchases[1].accessKey,
   }
   await page.route('**/api/v1/payables', (route) => route.fulfill({ json: [firstPayable, secondPayable] }))
+  await mockAnnualDocuments(page, 'payables', () => [firstPayable, secondPayable])
   await page.route('**/api/v1/payables/classifications/bulk', async (route) => {
     await route.fulfill({ status: 200, json: {
       updatedCount: 2,
@@ -512,6 +523,7 @@ test('Compras guarda el control interno aunque el uso tributario esté protegido
   })
 
   await navigateToSection(page, 'Compras')
+  await page.locator('summary').filter({ hasText: 'enero de 2026' }).click()
   await page.getByRole('checkbox', { name: 'Seleccionar las 2 compras visibles' }).check()
   await page.getByRole('button', { name: 'Editar selección' }).click()
   await page.getByLabel('Uso tributario ante el SRI').selectOption('DEDUCTIBLE_CONFIRMED')
@@ -571,6 +583,7 @@ test('Compras selecciona y revisa varios comprobantes SRI con confirmación de p
   let bulkCalls = 0
   let bulkBody: Record<string, unknown> | undefined
   await page.route('**/api/v1/payables', (route) => route.fulfill({ json: [] }))
+  await mockAnnualDocuments(page, 'payables', () => [])
   await page.route('**/api/v1/payables/from-document/reviews', async (route) => {
     bulkCalls += 1
     bulkBody = route.request().postDataJSON() as Record<string, unknown>
@@ -660,6 +673,27 @@ test('Compras conserva solo fallidos y reintenta el lote con la misma clave', as
     supportReference: purchases[0].accessKey,
     analyticAssignments: [],
   }] : [] }))
+  await mockAnnualDocuments(page, 'payables', () => attempts ? [{
+    id: 'aaaaaaaa-2222-4333-8444-555555555550',
+    supplierId: null,
+    supplierName: purchases[0].supplierName,
+    fiscalDocumentId: purchases[0].id,
+    description: 'Compra revisada',
+    category: 'Sin clasificar',
+    documentType: 'INVOICE',
+    documentNumber: purchases[0].documentNumber,
+    issueDate: purchases[0].issueDate,
+    dueDate: null,
+    total: purchases[0].total,
+    openAmount: purchases[0].total,
+    currency: 'USD',
+    status: 'OPEN',
+    taxClassification: 'DEDUCTIBLE_CONFIRMED',
+    internalClassification: 'REAL',
+    evidenceStatus: 'FISCAL_XML',
+    supportReference: purchases[0].accessKey,
+    analyticAssignments: [],
+  }] : [])
   await page.route('**/api/v1/payables/from-document/reviews', async (route) => {
     attempts += 1
     requestKeys.push(route.request().headers()['idempotency-key'])
@@ -734,6 +768,13 @@ test('Compras conserva pago y tags al clasificar una CxP que ya tuvo movimientos
     taxClassification: 'DEDUCTIBLE_CONFIRMED',
     internalClassification: 'REAL',
   }, { ...partial, taxClassification: reviewed ? 'NON_DEDUCTIBLE' : 'DEDUCTIBLE_PENDING_REVIEW' }] }))
+  await mockAnnualDocuments(page, 'payables', () => [{
+    ...partial,
+    id: '99999999-2222-4333-8444-555555555555',
+    fiscalDocumentId: purchases[0].id,
+    taxClassification: 'DEDUCTIBLE_CONFIRMED',
+    internalClassification: 'REAL',
+  }, { ...partial, taxClassification: reviewed ? 'NON_DEDUCTIBLE' : 'DEDUCTIBLE_PENDING_REVIEW' }])
   let reviewBody: Record<string, unknown> | undefined
   await page.route('**/api/v1/payables/from-document/review', async (route) => {
     reviewBody = route.request().postDataJSON() as Record<string, unknown>
@@ -846,6 +887,7 @@ test('el panel de revisión masiva no desborda a 400% de zoom', async ({ page })
   // este panel se rompía sin que nadie lo notara: las columnas usaban un
   // mínimo fijo que no puede encogerse y el texto salía de la tarjeta.
   await page.route('**/api/v1/payables', (route) => route.fulfill({ json: [] }))
+  await mockAnnualDocuments(page, 'payables', () => [])
 
   await navigateToSection(page, 'Compras')
   await page.getByRole('tab', { name: 'Pendientes SRI (2)' }).click()
@@ -875,6 +917,7 @@ test('el panel de revisión masiva no desborda a 400% de zoom', async ({ page })
 
 test('las pestañas de Compras se anuncian y se recorren con flechas', async ({ page }) => {
   await page.route('**/api/v1/payables**', (route) => route.fulfill({ json: [] }))
+  await mockAnnualDocuments(page, 'payables', () => [])
   await navigateToSection(page, 'Compras')
 
   const pestanas = page.getByRole('tab')
@@ -923,6 +966,22 @@ test('tablero de Compras clasifica, edita etiquetas y guarda la regla por provee
     evidenceStatus: 'FISCAL_XML',
     analyticAssignments: assignments,
   }] }))
+  await mockAnnualDocuments(page, 'payables', () => [{
+    id: payableId,
+    supplierName: 'Proveedor Demo',
+    fiscalDocumentId: purchases[0].id,
+    description: 'Compra de prueba',
+    documentType: 'INVOICE',
+    documentNumber: '001-001-000000123',
+    issueDate: '2026-08-01',
+    total: '115.00',
+    openAmount: '115.00',
+    status: 'OPEN',
+    taxClassification,
+    internalClassification,
+    evidenceStatus: 'FISCAL_XML',
+    analyticAssignments: assignments,
+  }])
   await page.route('**/api/v1/payables/classifications/bulk', (route) => {
     const payload = route.request().postDataJSON()
     updates.push(payload)
@@ -1016,6 +1075,7 @@ test('la compra ya pagada conserva el vencimiento y permite rectificarlo en Hist
     row = { ...input, id: '91fc8f53-e218-4304-a857-aaace008fb21', status: 'SETTLED', openAmount: '0.00', fiscalDocumentId: null }
     return route.fulfill({ status: 201, json: row })
   })
+  await mockAnnualDocuments(page, 'payables', () => row ? [row] : [])
   await page.route('**/api/v1/payables/*/due-date', async (route) => {
     const input = route.request().postDataJSON()
     expect(input).toEqual({ previousDueDate: '2026-04-29', dueDate: '2026-04-30', reason: 'Según la factura' })
@@ -1040,3 +1100,6 @@ test('la compra ya pagada conserva el vencimiento y permite rectificarlo en Hist
   await expect(page.getByText('Vence 2026-04-30')).toBeVisible()
   await expect(page.getByText('Esta cuenta está pagada.')).toBeVisible()
 })
+
+
+test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z')) })

@@ -60,6 +60,7 @@ async def _create_receivable_via_event(
     return _run
 
 
+@pytest.mark.usefixtures("non_overdue_receivable_day")
 async def test_record_payment_partial_via_api_updates_open_amount(client) -> None:
     setup = await _create_receivable_via_event(
         key_prefix="api-pay1", sequential="000000940", total=Decimal("100.00")

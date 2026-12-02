@@ -7,7 +7,20 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Microsoft 365, 1 de diciembre, conectado en producción.** El [PR 120](https://github.com/ceduardodch/iaerp/pull/120) se integró como `d461522`. Facturas web/iPhone/MCP, cobranza, CRM y contratos usan el proveedor común de correo. Pasaron 1.188 pruebas backend (30 omitidas), las suites de interfaz, acceso, contratos y migraciones, más 84 regresiones finales y dos E2E de conexión; backend, seguridad y QA revisaron el candidato. Carlos autorizó el consentimiento administrativo y Entra concedió los cuatro permisos delegados. El usuario corrigió MICROSOFT_CLIENT_SECRET en Production: el servicio ya recibe el Value en lugar del Secret ID, sin exponerlo. El intento 4 de Coolify se cortó con código 255 al arrancar servicios y dejó la web sin iniciar; se repitió sólo el job de despliegue. El intento 5 del [CI y Coolify](https://github.com/ceduardodch/iaerp/actions/runs/46758600626) terminó correctamente (`vz5dai4eishkl1t7d5kyl96b`). Salud, esquema, rutas y web públicos verificados. Un flujo OAuth nuevo conectó el buzón migrado: Microsoft aparece activo para correo y Google desconectado para ese usuario/empresa. Revisar respuestas leyó 111 conversaciones y creó 0 actividades. La entrega real de un correo de prueba sigue pendiente de autorización del destinatario; no se envió a clientes ni se emitieron comprobantes. [Evidencia](validation/microsoft365-20261201.md), [guía](MICROSOFT365_SETUP.md) y [ADR 0031](adrs/0031-microsoft365-mail.md).
+- **Listados anuales, Tributario y Expedientes, 2 de diciembre, validación local.**
+  Facturas y Compras agrupan por mes, muestran el total completo del año y
+  permiten cambiar de ejercicio. Tributario se ordena en pestañas y añade la
+  matriz enero-diciembre basada en la presentación 104 vigente, con diferencias
+  contra IAERP y cobertura de datos. Retenciones aparte del resultado de bases.
+  Expedientes permite borrar contenedores vacíos y cargar varios PDF con
+  resultados por archivo. Se conserva la copia principal con cambios ajenos.
+  Revisiones independientes sin P0/P1; 1.223 pruebas backend y 512 recorridos
+  de interfaz correctos (30 y 4 omisiones previas, respectivamente). Tipos,
+  contratos, lint y build correctos. CI y publicación aún pendientes. [Listados](validation/annual-lists-20261202.md),
+  [Tributario y Expedientes](validation/tax-regulatory-20261202.md),
+  [reglas fiscales y de conservación](adrs/0012-tax-module-scope.md).
+
+- **Microsoft 365, 1 de diciembre, conectado en producción.** El [PR 120](https://github.com/ceduardodch/iaerp/pull/120) se integró como `d461522`. Facturas web/iPhone/MCP, cobranza, CRM y contratos usan el proveedor común de correo. Pasaron 1.188 pruebas backend (30 omitidas), las suites de interfaz, acceso, contratos y migraciones, más 84 regresiones finales y dos E2E de conexión; backend, seguridad y QA revisaron el candidato. Carlos autorizó el consentimiento administrativo y Entra concedió los cuatro permisos delegados. El usuario corrigió MICROSOFT_CLIENT_SECRET en Production: el servicio ya recibe el Value en lugar del Secret ID, sin exponerlo. El intento 4 de Coolify se cortó con código 255 al arrancar servicios y dejó la web sin iniciar; se repitió sólo el job de despliegue. El intento 5 del [CI y Coolify](https://github.com/ceduardodch/iaerp/actions/runs/46758600626) terminó correctamente (`vz5dai4eishkl1t7d5kyl96b`). Salud, esquema, rutas y web públicos verificados. Un flujo OAuth nuevo conectó el buzón migrado: Microsoft aparece activo para correo y Google desconectado para ese usuario/empresa. Revisar respuestas leyó 111 conversaciones y creó 0 actividades. El 2 de diciembre Carlos autorizó la prueba y luego confirmó que el correo llegó. Esa recepción consta como confirmación del usuario; la consulta independiente de Outlook no identificó el mensaje. El agente no envió un mensaje adicional ni emitió comprobantes. [Evidencia](validation/microsoft365-20261201.md), [guía](MICROSOFT365_SETUP.md) y [ADR 0031](adrs/0031-microsoft365-mail.md).
 
 - **Análisis multiempresa de Grok.** El catálogo de informes del ERP y el resumen fiscal usan permisos de lectura de la empresa autenticada. El cierre de compras incorpora las clasificaciones de deducibilidad del módulo Tributario. [Acceso y catálogo de informes](05-ai-mcp.md#informes-operativos-de-grok).
 

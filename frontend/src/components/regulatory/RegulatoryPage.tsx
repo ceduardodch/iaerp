@@ -9,6 +9,8 @@ import { authorityLabels, casePath, listCases, save, displayNames, folderPath, u
 import { linkedRegulatoryCase, replaceRegulatoryLink } from '../../utils/regulatoryLink'
 import { Explorer, FolderTrail } from './Explorer'
 import { RenameButton, RenameDialog, type RenameItem } from './Rename'
+import { DeleteFolderDialog, type DeleteItem } from './DeleteFolder'
+import { fiscalYear } from '../../utils/annualDocuments'
 import './regulatory.css'
 
 function NewCase({ token, context, path, folderCase, onSaved, onCancel }: {
@@ -18,7 +20,7 @@ function NewCase({ token, context, path, folderCase, onSaved, onCancel }: {
   const [authority, setAuthority] = useState<Authority>((path[0] as Authority) ?? 'SRI')
   const obligationDepth = folderCase?.jurisdiction ? 3 : 2
   const [obligation, setObligation] = useState(path.length >= obligationDepth ? folderCase?.obligation ?? '' : '')
-  const [year, setYear] = useState(String(path.length > obligationDepth && folderCase ? folderCase.year : new Date().getFullYear()))
+  const [year, setYear] = useState(String(path.length > obligationDepth && folderCase ? folderCase.year : fiscalYear()))
   const [periodId, setPeriodId] = useState('')
   const [manualLabel, setManualLabel] = useState('')
   const isIva = authority === 'SRI' && obligation.trim().toUpperCase() === 'IVA'
@@ -60,6 +62,7 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
   const [path, setPath] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const [deleting, setDeleting] = useState<DeleteItem | null>(null)
   const [renaming, setRenaming] = useState<RenameItem | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const [selected, select] = useState(linkedRegulatoryCase)
@@ -111,6 +114,7 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
         {current && rename && <RenameButton name={names.case(current)} onClick={() => rename({
           target: { kind: 'case', id: current.id }, current: names.case(current),
         })} />}
+        {current && canWrite && <ErpButton variant="danger" onClick={() => setDeleting({ target: { kind: 'case', id: current.id }, name: names.case(current), count: 1, pathLabel: [...folderPath(current).map((_, i) => names.folder(folderPath(current).slice(0, i + 1))), names.case(current)].join(' / '), parentPath: folderPath(current) })}>Borrar expediente</ErpButton>}
         <ErpButton onClick={() => setSelected('')}><ArrowLeft size={16} aria-hidden="true" />Volver a expedientes</ErpButton>
       </> : canWrite && <ErpButton variant="primary" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />Nuevo expediente</ErpButton>} />
     <FolderTrail company={context.name} names={names} path={current ? folderPath(current) : path}
@@ -122,7 +126,12 @@ export default function RegulatoryPage({ token, context }: { token: string; cont
     {query.isError && <p className="form-error" role="alert">{query.error.message} <ErpButton onClick={() => void query.refetch()}>Reintentar</ErpButton></p>}
     {current && <CaseContents key={current.id} token={token} context={context} detail={current} names={names} rename={rename} onSaved={refresh} />}
     {!selected && list.data && <Explorer rows={list.data} path={path} names={names} rename={rename} navigate={navigate}
-      search={search} setSearch={setSearch} status={status} setStatus={setStatus} open={setSelected} />}
+      remove={canWrite ? setDeleting : undefined} search={search} setSearch={setSearch} status={status} setStatus={setStatus} open={setSelected} />}
+    {deleting && canWrite && <DeleteFolderDialog item={deleting} token={token} onClose={() => setDeleting(null)} onDeleted={async () => {
+      navigate(deleting.parentPath)
+      setAnnouncement('Carpeta o expediente vacío eliminado.')
+      await refresh()
+    }} />}
     <span className="regulatory-announcement" role="status">{announcement}</span>
     {renaming && rename && <RenameDialog item={renaming} token={token} onClose={() => setRenaming(null)}
       onSaved={name => {

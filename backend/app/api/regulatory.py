@@ -25,18 +25,21 @@ from app.models.regulatory import RegulatoryDocument
 from app.schemas.regulatory import (
     Authority,
     CaseCreate,
+    CaseDelete,
     CaseDetail,
     CaseRead,
     DocumentRead,
     DocumentRole,
     FilingCreate,
     FilingRead,
+    FolderDelete,
+    FolderDeleted,
     FolderRename,
     ItemRename,
     RegulatoryName,
     RegulatoryNames,
 )
-from app.services import regulatory, regulatory_names
+from app.services import regulatory, regulatory_folders, regulatory_names
 from app.services.tax import evidence
 from app.services.unit_of_work import append_audit, execute_idempotent
 
@@ -45,6 +48,27 @@ Session = Annotated[AsyncSession, Depends(get_session)]
 Reader = Annotated[AuthContext, Depends(require_scopes("tax:read"))]
 Writer = Annotated[AuthContext, Depends(require_scopes("tax:write"))]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=16, max_length=128)]
+
+
+@router.delete("/folders", response_model=FolderDeleted)
+async def delete_folder(
+    data: FolderDelete | CaseDelete, session: Session, context: Writer, key: Key
+) -> dict[str, object]:
+    async def remove() -> tuple[str, dict[str, object]]:
+        identity, result = await regulatory_folders.delete_empty_folder(session, context, data)
+        return identity, result.model_dump(mode="json")
+
+    return await execute_idempotent(
+        session,
+        context=context,
+        operation="regulatory.folder.delete",
+        idempotency_key=key,
+        request_payload=data.model_dump(mode="json"),
+        action="regulatory.folder.deleted",
+        entity_type="regulatory_folder",
+        audit_details={"target": data.model_dump(mode="json")},
+        callback=remove,
+    )
 
 
 @router.get("/cases", response_model=list[CaseRead])

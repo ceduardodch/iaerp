@@ -66,6 +66,54 @@ que hoy estan fuera del alcance del producto.
 
 ## Consecuencias
 
+### Resumen anual de presentaciones 104 (2026-12-02)
+
+El resumen anual usa la presentación confirmada vigente de cada expediente SRI
+vinculado al período de IVA. Una sustitutiva reemplaza la versión anterior; no
+completa sus campos ausentes con cifras del original. Un PDF adjunto, un acuse
+aislado o el estado `DECLARADO` no prueban cifras. Se conservan casillero,
+importe, página, documento y versión como respaldo de cada valor.
+
+El usuario eligió como resultado mensual ventas menos compras, con retenciones
+aparte. Se muestran bases netas sin sumar el IVA: ventas del 419; compras con
+IVA de 510, 511, 533, 550, 512, 513, 514 y 515; compras sin IVA de 516, 517,
+518, 541 y 542. El 441 (ventas no objeto/exentas) se informa aparte y no se
+suma implícitamente al 419. El resultado es un control de esas bases, no una
+utilidad contable ni un impuesto a pagar. Las retenciones de IVA recibidas del
+609 y las efectuadas del 100 % del 731 se identifican por separado; renta e
+ISD recibidas pertenecen a la comparación documental de IAERP.
+
+Esta interpretación de lectura se versiona como `SRI-IVA-2025-02-03`, según el
+[formato oficial del SRI](https://www.sri.gob.ec/o/sri-portlet-biblioteca-alfresco-internet/descargar/4f1ee4d0-5637-4d76-be42-fa8851aa400c/FORMULARIO%20IVA.xlsx).
+No cambia el mapa configurable ni el motor que prepara la liquidación. Los
+ejercicios anteriores al formato verificado conservan sus casilleros y evidencia,
+sin aplicarles agregados de otro formato.
+
+Un campo ausente es `null`, distinto de un cero confirmado. Cada columna anual
+incluye cobertura de meses y subtotal conocido; sólo es total completo cuando
+se conocen los doce meses. La diferencia es presentado menos IAERP, sólo con
+dos fuentes conocidas y comparables. La comparación usa comprobantes fiscales
+activos netos de notas de crédito, excluye compras emitidas y operaciones del
+exterior pendientes de revisión y separa las ventas del 441. Un desglose
+documental preliminar queda sin comparación numérica. La lectura no crea
+períodos, declaraciones, mapas ni evidencia.
+
+### Borrado de carpetas del expediente (2026-12-02)
+
+Las carpetas del explorador son rutas de clasificación, independientes de sus
+nombres visibles. Se puede borrar un expediente vacío o una carpeta y todos
+sus expedientes vacíos, con confirmación que informa su alcance. Si cualquiera
+contiene documentos o presentaciones, toda la operación se rechaza. Las raíces
+de organismos se conservan. El borrado no toca períodos tributarios, evidencia,
+objetos almacenados ni documentos fiscales.
+
+El caso de uso exige empresa autenticada, permiso `tax:write`, política,
+idempotencia y auditoría. Comparte el bloqueo de empresa de la unidad de trabajo
+con altas, adjuntos, presentaciones y cambios de nombre; la comprobación de
+carpeta vacía y el borrado forman una sola transacción. Las cargas múltiples
+conservan una solicitud y clave por archivo, muestran cada resultado y reintentan
+sólo los pendientes para conservar los éxitos parciales.
+
 ### Retención bancaria de ISD (2026-11-26)
 
 Un comprobante autorizado de tipo 07 puede incluir el impuesto a la salida de

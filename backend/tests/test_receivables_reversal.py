@@ -409,6 +409,7 @@ async def _create_receivable_via_event_http(
     return str(receivable.id)
 
 
+@pytest.mark.usefixtures("non_overdue_receivable_day")
 async def test_reverse_movement_via_api_updates_open_amount(client) -> None:
     receivable_id = await _create_receivable_via_event_http(
         key_prefix="api-rev1", sequential="000000950", total=Decimal("100.00")

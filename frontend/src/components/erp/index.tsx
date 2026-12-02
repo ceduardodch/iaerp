@@ -82,6 +82,7 @@ export function ErpDataTable<T>({
   rows,
   rowKey,
   emptyState,
+  footerCells,
   className = '',
 }: {
   ariaLabel: string
@@ -95,6 +96,7 @@ export function ErpDataTable<T>({
   /** Recibe el índice porque hay listados sin identificador estable. */
   rowKey: (row: T, index: number) => string
   emptyState?: ReactNode
+  footerCells?: readonly ReactNode[]
   className?: string
 }) {
   if (!rows.length && emptyState) return <>{emptyState}</>
@@ -125,6 +127,10 @@ export function ErpDataTable<T>({
             </tr>
           ))}
         </tbody>
+        {footerCells && <tfoot><tr>{footerCells.map((cell, index) => index === 0
+          ? <th key={index} scope="row">{cell}</th>
+          : <td key={index} data-label={columns[index]?.mobileLabel} className={columns[index]?.className}>{cell}</td>
+        )}</tr></tfoot>}
       </table>
     </div>
   )

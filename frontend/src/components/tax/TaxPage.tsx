@@ -16,7 +16,10 @@ import {
   type TaxPeriod,
   type TaxXmlRecoveryJob,
 } from '../../api'
-import { ErpButton, ErpDataTable, ErpEmptyState, ErpMetricGrid, ErpPageHeader, ErpPanel, ErpStatusBadge } from '../erp'
+import { ErpButton, ErpDataTable, ErpEmptyState, ErpMetricGrid, ErpPageHeader, ErpPanel, ErpStatusBadge, ErpTabs, ErpToolbar } from '../erp'
+import { AnnualYearSelect } from '../erp/AnnualList'
+import { fiscalYear } from '../../utils/annualDocuments'
+import { AnnualFiledTable } from './AnnualFiledTable'
 import './TaxPage.css'
 
 const MONTHS = [
@@ -172,12 +175,17 @@ function DossierView({ dossier }: { dossier: TaxDocumentDossier }) {
  */
 export function TaxPage({
   token,
-  initialTab = 'month',
+  tenantId,
+  initialTab = 'year',
 }: {
   token: string
+  tenantId: string
   initialTab?: TaxTab
 }) {
   const queryClient = useQueryClient()
+  const [tab, setTab] = useState<TaxTab>(initialTab)
+  const [year, setYear] = useState(fiscalYear)
+  const uploadDisclosureRef = useRef<HTMLDetailsElement>(null)
   const [selectedPeriodId, setSelectedPeriodId] = useState<string | null>(null)
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [atsPaymentMethod, setAtsPaymentMethod] = useState('20')
@@ -193,7 +201,7 @@ export function TaxPage({
   const evidenceInputRef = useRef<HTMLInputElement>(null)
 
   const periodsQuery = useQuery({
-    queryKey: ['tax', 'periods'],
+    queryKey: ['tax', tenantId, 'periods'],
     queryFn: () => apiRequest<TaxPeriod[]>(token, '/tax/periods'),
   })
 
@@ -210,7 +218,7 @@ export function TaxPage({
     setFilingReceipt(null)
   }, [activePeriodId, token])
 
-  const dashboardAsOf = activePeriod
+  const dashboardAsOf = tab !== 'month' ? `${year}-12-31` : activePeriod
     ? `${activePeriod.year}-${String(activePeriod.month).padStart(2, '0')}-01`
     : undefined
   const dashboardParameters = new URLSearchParams()
@@ -218,35 +226,28 @@ export function TaxPage({
   if (incomeTaxScenario === '25') dashboardParameters.set('income_tax_rate', '25')
   const dashboardQueryString = dashboardParameters.toString()
   const dashboardQuery = useQuery({
-    queryKey: ['tax', 'dashboard', dashboardAsOf, incomeTaxScenario],
+    queryKey: ['tax', tenantId, 'dashboard', dashboardAsOf, incomeTaxScenario],
     queryFn: () => apiRequest<DashboardTax>(
       token,
       `/tax/dashboard${dashboardQueryString ? `?${dashboardQueryString}` : ''}`,
     ),
   })
 
-  useEffect(() => {
-    if (initialTab !== 'year' || dashboardQuery.isPending) return
-    window.requestAnimationFrame(() => {
-      document.querySelector('#tax-section-year')?.scrollIntoView({ block: 'start' })
-    })
-  }, [dashboardQuery.isPending, initialTab])
-
   const ivaQuery = useQuery({
-    queryKey: ['tax', 'iva', activePeriodId],
+    queryKey: ['tax', tenantId, 'iva', activePeriodId],
     queryFn: () => apiRequest<TaxIvaSummary>(token, `/tax/periods/${activePeriodId}/iva`),
     enabled: Boolean(activePeriodId),
   })
 
   const documentsQuery = useQuery({
-    queryKey: ['tax', 'documents', activePeriodId],
+    queryKey: ['tax', tenantId, 'documents', activePeriodId],
     queryFn: () =>
       apiRequest<TaxFiscalDocument[]>(token, `/tax/periods/${activePeriodId}/documents`),
     enabled: Boolean(activePeriodId),
   })
 
   const atsCustomerTypesQuery = useQuery({
-    queryKey: ['tax', 'ats-customer-types', activePeriodId],
+    queryKey: ['tax', tenantId, 'ats-customer-types', activePeriodId],
     queryFn: () => apiRequest<Record<string, string>>(token, '/tax/ats/customer-types'),
     enabled: Boolean(activePeriodId),
   })
@@ -277,7 +278,7 @@ export function TaxPage({
   })
 
   const historicalCandidatesQuery = useQuery({
-    queryKey: ['tax', 'historical-tax-candidates', activePeriodId],
+    queryKey: ['tax', tenantId, 'historical-tax-candidates', activePeriodId],
     queryFn: () => apiRequest<HistoricalTaxCandidate[]>(
       token,
       `/tax/periods/${activePeriodId}/historical-tax-candidates`,
@@ -286,7 +287,7 @@ export function TaxPage({
   })
 
   const xmlRecoveryQuery = useQuery({
-    queryKey: ['tax', 'xml-recovery', activePeriodId],
+    queryKey: ['tax', tenantId, 'xml-recovery', activePeriodId],
     queryFn: () => apiRequest<TaxXmlRecoveryJob | null>(
       token,
       `/tax/periods/${activePeriodId}/xml-recovery`,
@@ -348,7 +349,7 @@ export function TaxPage({
 
   // Historia del comprobante: se pide solo cuando el usuario despliega la fila.
   const dossierQuery = useQuery({
-    queryKey: ['tax', 'dossier', openDossierId],
+    queryKey: ['tax', tenantId, 'dossier', openDossierId],
     queryFn: () =>
       apiRequest<TaxDocumentDossier>(token, `/tax/documents/${openDossierId}/dossier`),
     enabled: Boolean(openDossierId),
@@ -365,7 +366,7 @@ export function TaxPage({
     }),
     onSuccess: (annex) => {
       setGeneratedAnnex(annex)
-      void queryClient.invalidateQueries({ queryKey: ['tax', 'ats-customer-types'] })
+      void queryClient.invalidateQueries({ queryKey: ['tax', tenantId, 'ats-customer-types'] })
     },
   })
 
@@ -464,7 +465,7 @@ export function TaxPage({
   }
 
   const issuesQuery = useQuery({
-    queryKey: ['tax', 'annex-issues', generatedAnnex?.id],
+    queryKey: ['tax', tenantId, 'annex-issues', generatedAnnex?.id],
     queryFn: () => apiRequest<Array<{ id: string; status: string; severity: string; lineNumber?: number | null; columnNumber?: number | null; message: string }>>(
       token,
       `/tax/annexes/${generatedAnnex?.id}/issues`,
@@ -580,15 +581,19 @@ export function TaxPage({
         subtitle="Separa los documentos de meses con IVA presentado de los meses aún abiertos."
       />
 
-      <nav className="tax-onepage-nav" aria-label="Secciones de Tributario">
-        <a href="#tax-income-pulse">Renta del año</a>
-        <a href="#tax-section-month">Mes y declaración</a>
-        <a href="#tax-section-year">Detalle anual</a>
-        <a href="#tax-section-retentions">Retenciones</a>
-      </nav>
+      <div className="tax-section-tabs"><ErpToolbar ariaLabel="Secciones de Tributario">
+        <ErpTabs ariaLabel="Secciones de Tributario" idPrefix="tax-tab" value={tab} onChange={setTab}
+          tabs={[{ value: 'year', label: 'Resumen anual' }, { value: 'month', label: 'Declaración mensual' }, { value: 'retentions', label: 'Retenciones' }]} />
+      </ErpToolbar></div>
+      {tab !== 'month' ? <ErpToolbar ariaLabel="Ejercicio tributario"><AnnualYearSelect label="Año fiscal" year={year} onChange={setYear} /></ErpToolbar> : null}
 
+      <div role="tabpanel" id="tax-panel-year" aria-labelledby="tax-tab-year" hidden={tab !== 'year'}>
+        <AnnualFiledTable token={token} tenantId={tenantId} year={year} active={tab === 'year'} />
+        <details className="tax-tools-disclosure tax-model-disclosure">
+          <summary>Ver control y escenario de IAERP</summary>
+          <p className="fine-print">Este control usa documentos de IAERP. No sustituye los valores del Formulario 104 presentado.</p>
       <section id="tax-income-pulse" className="tax-income-pulse" aria-label="Renta estimada">
-        <ErpPanel title={`Renta estimada · ${dashboardQuery.data?.annual.year ?? activePeriod?.year ?? ''}`}>
+        <ErpPanel title={`Renta estimada · ${dashboardQuery.data?.annual?.year ?? activePeriod?.year ?? ''}`}>
           {dashboardQuery.isPending ? <p className="fine-print" aria-busy="true">Calculando el avance anual…</p> : null}
           {dashboardQuery.error ? <p className="form-error" role="alert">{dashboardQuery.error.message}</p> : null}
           {dashboardQuery.data?.annual ? (
@@ -645,9 +650,55 @@ export function TaxPage({
         </ErpPanel>
       </section>
 
+        <section id="tax-section-year" className="tax-onepage-section" aria-labelledby="tax-year-title">
+          <h2 id="tax-year-title" className="tax-section-title">Detalle del año fiscal</h2>
+          <ErpPanel title={`Año fiscal ${dashboardQuery.data?.annual?.year ?? activePeriod?.year ?? ''}`}>
+            {dashboardQuery.isPending ? <p className="fine-print">Calculando el avance anual…</p> : null}
+            {dashboardQuery.error ? <p className="form-error" role="alert">{dashboardQuery.error.message}</p> : null}
+            {dashboardQuery.data?.annual ? (
+              <>
+                <p className="fine-print">Este corte usa documentos de meses con IVA marcado como presentado. Se recalcula si cambian los documentos o su clasificación y no sustituye la declaración anual de renta.</p>
+                <ErpMetricGrid ariaLabel="Resumen del año fiscal">
+                  <article className="metric-card"><span>Ventas · meses con IVA presentado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.declaredSalesBase)}</strong></article>
+                  <article className="metric-card"><span>Compras deducibles · meses con IVA presentado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.declaredDeductiblePurchasesBase)}</strong></article>
+                  <article className="metric-card"><span>Impuesto del escenario</span><strong>{dashboardQuery.data.annual.declaredEstimatedIncomeTax === null ? 'Elige una tarifa' : formatDashboardCurrency(dashboardQuery.data.annual.declaredEstimatedIncomeTax)}</strong></article>
+                  <article className="metric-card"><span>Proyección del resultado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.resultBeforeAdjustments)}</strong></article>
+                  <article className="metric-card"><span>Compras no deducibles</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.nonDeductiblePurchasesBase)}</strong></article>
+                  <article className="metric-card tax-annual-attention">
+                    <span>Compras por revisar</span>
+                    <strong>{formatDashboardCurrency(dashboardQuery.data.annual.pendingReviewPurchasesBase)}</strong>
+                    <p>{dashboardQuery.data.annual.pendingReviewDocumentCount} documento(s)</p>
+                  </article>
+                </ErpMetricGrid>
+                <ErpDataTable
+                  ariaLabel={`Avance mensual del año fiscal ${dashboardQuery.data.annual.year}`}
+                  rows={dashboardQuery.data.annual.months}
+                  rowKey={(month) => String(month.month)}
+                  columns={[
+                    { header: 'Mes', mobileLabel: 'Mes', cell: (month) => <>{monthName(month.month)}</> },
+                    { header: 'Estado', mobileLabel: 'Estado', cell: (month) => <ErpStatusBadge tone={month.isDeclared ? 'success' : 'neutral'}>{month.isDeclared ? 'IVA presentado' : 'Mes abierto'}</ErpStatusBadge> },
+                    { header: 'Ventas', mobileLabel: 'Ventas', cell: (month) => <>{formatDashboardCurrency(month.salesBase)}</> },
+                    { header: 'Compras deducibles', mobileLabel: 'Compras deducibles', cell: (month) => <>{formatDashboardCurrency(month.deductiblePurchasesBase)}</> },
+                    { header: 'Retención de renta', mobileLabel: 'Retención de renta', cell: (month) => <>{formatDashboardCurrency(month.incomeTaxWithheld)}</> },
+                  ]}
+                />
+                <div className="tax-annual-limitations" role="note" aria-label="Límites del cálculo anual">
+                  <strong>Qué falta para estimar el impuesto</strong>
+                  <ul>{dashboardQuery.data.annual.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
+                </div>
+              </>
+            ) : null}
+          </ErpPanel>
+        </section>
+
+        </details>
+      </div>
+      <div role="tabpanel" id="tax-panel-month" aria-labelledby="tax-tab-month" hidden={tab !== 'month'}>
       <section id="tax-section-month" className="tax-onepage-section" aria-labelledby="tax-month-title">
         <h2 id="tax-month-title" className="tax-section-title">Mes y declaración</h2>
 
+      <details ref={uploadDisclosureRef} className="tax-tools-disclosure tax-upload-disclosure">
+        <summary>Cargar comprobantes del SRI</summary>
       <ErpPanel title="Cargar comprobantes del SRI">
         <div className="tax-upload">
           <label>
@@ -770,6 +821,7 @@ export function TaxPage({
         </p>
       </ErpPanel>
 
+      </details>
       <section className="split-layout erp-list-only">
         <ErpPanel title="Periodos" count={periods.length}>
           {periods.length === 0 ? (
@@ -859,8 +911,11 @@ export function TaxPage({
                   <ErpButton
                     variant="secondary"
                     onClick={() => {
-                      evidenceInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                      evidenceInputRef.current?.focus()
+                      if (uploadDisclosureRef.current) uploadDisclosureRef.current.open = true
+                      requestAnimationFrame(() => {
+                        evidenceInputRef.current?.scrollIntoView({ block: 'center' })
+                        evidenceInputRef.current?.focus()
+                      })
                     }}
                   >
                     Cargar XML o ZIP
@@ -1004,6 +1059,8 @@ export function TaxPage({
                 ? 'Valores parciales de control. Revisa los pendientes antes de copiar al formulario.'
                 : 'Valores con punto decimal y dos decimales, listos para copiar al formulario.'}
             </p>
+            <details className="tax-tools-disclosure tax-ats-disclosure">
+              <summary>Ajustes del ATS</summary>
             <label className="form-field">
               Forma de pago para ventas sin dato en el XML
               <select value={atsPaymentMethod} disabled={generateAts.isPending}
@@ -1036,6 +1093,7 @@ export function TaxPage({
                 ))}
               </fieldset>
             ) : null}
+            </details>
             {generateAts.error ? (
               <p className="form-error" role="alert">{generateAts.error.message}</p>
             ) : null}
@@ -1291,47 +1349,8 @@ export function TaxPage({
       ) : null}
       </section>
 
-        <section id="tax-section-year" className="tax-onepage-section" aria-labelledby="tax-year-title">
-          <h2 id="tax-year-title" className="tax-section-title">Detalle del año fiscal</h2>
-          <ErpPanel title={`Año fiscal ${dashboardQuery.data?.annual.year ?? activePeriod?.year ?? ''}`}>
-            {dashboardQuery.isPending ? <p className="fine-print">Calculando el avance anual…</p> : null}
-            {dashboardQuery.error ? <p className="form-error" role="alert">{dashboardQuery.error.message}</p> : null}
-            {dashboardQuery.data?.annual ? (
-              <>
-                <p className="fine-print">Este corte usa documentos de meses con IVA marcado como presentado. Se recalcula si cambian los documentos o su clasificación y no sustituye la declaración anual de renta.</p>
-                <ErpMetricGrid ariaLabel="Resumen del año fiscal">
-                  <article className="metric-card"><span>Ventas · meses con IVA presentado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.declaredSalesBase)}</strong></article>
-                  <article className="metric-card"><span>Compras deducibles · meses con IVA presentado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.declaredDeductiblePurchasesBase)}</strong></article>
-                  <article className="metric-card"><span>Impuesto del escenario</span><strong>{dashboardQuery.data.annual.declaredEstimatedIncomeTax === null ? 'Elige una tarifa' : formatDashboardCurrency(dashboardQuery.data.annual.declaredEstimatedIncomeTax)}</strong></article>
-                  <article className="metric-card"><span>Proyección del resultado</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.resultBeforeAdjustments)}</strong></article>
-                  <article className="metric-card"><span>Compras no deducibles</span><strong>{formatDashboardCurrency(dashboardQuery.data.annual.nonDeductiblePurchasesBase)}</strong></article>
-                  <article className="metric-card tax-annual-attention">
-                    <span>Compras por revisar</span>
-                    <strong>{formatDashboardCurrency(dashboardQuery.data.annual.pendingReviewPurchasesBase)}</strong>
-                    <p>{dashboardQuery.data.annual.pendingReviewDocumentCount} documento(s)</p>
-                  </article>
-                </ErpMetricGrid>
-                <ErpDataTable
-                  ariaLabel={`Avance mensual del año fiscal ${dashboardQuery.data.annual.year}`}
-                  rows={dashboardQuery.data.annual.months}
-                  rowKey={(month) => String(month.month)}
-                  columns={[
-                    { header: 'Mes', mobileLabel: 'Mes', cell: (month) => <>{monthName(month.month)}</> },
-                    { header: 'Estado', mobileLabel: 'Estado', cell: (month) => <ErpStatusBadge tone={month.isDeclared ? 'success' : 'neutral'}>{month.isDeclared ? 'IVA presentado' : 'Mes abierto'}</ErpStatusBadge> },
-                    { header: 'Ventas', mobileLabel: 'Ventas', cell: (month) => <>{formatDashboardCurrency(month.salesBase)}</> },
-                    { header: 'Compras deducibles', mobileLabel: 'Compras deducibles', cell: (month) => <>{formatDashboardCurrency(month.deductiblePurchasesBase)}</> },
-                    { header: 'Retención de renta', mobileLabel: 'Retención de renta', cell: (month) => <>{formatDashboardCurrency(month.incomeTaxWithheld)}</> },
-                  ]}
-                />
-                <div className="tax-annual-limitations" role="note" aria-label="Límites del cálculo anual">
-                  <strong>Qué falta para estimar el impuesto</strong>
-                  <ul>{dashboardQuery.data.annual.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
-                </div>
-              </>
-            ) : null}
-          </ErpPanel>
-        </section>
-
+      </div>
+      <div role="tabpanel" id="tax-panel-retentions" aria-labelledby="tax-tab-retentions" hidden={tab !== 'retentions'}>
         <section id="tax-section-retentions" className="tax-onepage-section tax-retention-panel" aria-labelledby="tax-retentions-title">
           <h2 id="tax-retentions-title" className="tax-section-title">Retenciones</h2>
           <ErpPanel title="Retenciones y posible saldo a favor">
@@ -1372,6 +1391,7 @@ export function TaxPage({
             ) : null}
           </ErpPanel>
         </section>
+      </div>
     </>
   )
 }
