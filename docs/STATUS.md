@@ -17,7 +17,7 @@ alcance y las decisiones.
   Expedientes admite varios PDF con reintentos individuales y borrado de
   contenedores vacíos, conservando documentos y períodos fiscales.
   Pasaron 1.223 pruebas backend y 512 de interfaz, más revisiones independientes
-  sin P0/P1. Los nueve jobs del [flujo de publicación](https://github.com/ceduardodch/iaerp/actions/runs/46943814359)
+  sin P0/P1. Los nueve jobs del intento 1 del [flujo de publicación](https://github.com/ceduardodch/iaerp/actions/runs/46943814359)
   constan correctos, incluido Coolify. GitHub canceló después el estado global
   por un reintento atrasado durante su incidente; se canceló ese duplicado antes
   de que publicara. Producción: salud, esquema, API y web en 200, rutas nuevas

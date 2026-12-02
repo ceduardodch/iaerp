@@ -86,14 +86,15 @@ La aplicación se publicó por el flujo oficial corregido; ver cierre.
 ### Incidente externo de GitHub
 
 La corrección se integró por PR #123 como `40ecf9d`; las fuentes de aplicación
-siguen idénticas a las validadas. El flujo completo de publicación es
+siguen idénticas a las validadas. La primera corrida completa de publicación fue
 [46940064419](https://github.com/ceduardodch/iaerp/actions/runs/46940064419).
 Servidor, interfaz, seguridad, migraciones, contratos y configuración terminaron
-correctamente. El job OIDC no arrancó por un HTTP 503 de `ghcr.io` al descargar
-la imagen fijada de uv; su reintento fue aceptado y permanece en cola.
+correctamente. En esa primera corrida, el job OIDC no arrancó por un HTTP 503 de `ghcr.io` al descargar
+la imagen fijada de uv; su reintento quedó en cola y después se canceló, como
+se detalla en el cierre.
 
-El [estado oficial de GitHub](https://www.githubstatus.com/api/v2/incidents/unresolved.json)
-confirma el incidente `121bhnw0ptrb`, con Actions en avería grave y retrasos en
+En ese corte, el [incidente oficial de GitHub](https://stspg.io/1vhl5mtky7g3)
+confirmó el incidente `121bhnw0ptrb`, con Actions en avería grave y retrasos en
 webhooks y PR. La actualización de las 18:23 UTC informa una mitigación y
 recuperación gradual, con trabajo acumulado pendiente. No se omiten las
 compuertas ni se despliega por otra vía. La comprobación pública durante la
@@ -107,11 +108,12 @@ nuevas aún no aparecen en el esquema productivo.
   validadas localmente y en la regresión completa de Linux.
 - El reintento parcial quedó detenido en el procesamiento de GitHub. Se lanzó
   una corrida completa nueva, [46943814359](https://github.com/ceduardodch/iaerp/actions/runs/46943814359).
-  Los nueve jobs constan `success`, incluidos OIDC y el despliegue en Coolify.
+  En su intento 1, los nueve jobs constan `success`, incluidos OIDC y el
+  despliegue en Coolify.
   El estado global quedó `cancelled` cuando GitHub reactivó tarde el reintento
   46940064419; el despliegue ya había terminado. Se canceló ese duplicado con
   OIDC aún en pruebas y sin haber disparado otra publicación; OIDC y CD
-  quedaron cancelados en su segundo intento.
+  quedaron cancelados en el intento 2 de 46940064419.
 - Comprobación pública: salud y arranque 200, esquema 200 y las cuatro rutas
   nuevas presentes; consultas y borrado sin identidad devuelven 401. El sondeo
   de borrado no incluyó cuerpo ni clave, por lo que no podía borrar datos.
