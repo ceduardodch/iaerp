@@ -19,9 +19,12 @@ integraciones → Microsoft 365**.
    `Mail.ReadWrite` y `Mail.Send`. El flujo también pide `offline_access` para
    renovar el acceso sin pedir autorización en cada envío. Si el directorio
    exige aprobación del administrador, completarla allí.
-4. Crear un secreto del cliente y guardarlo en el almacén de secretos del
-   despliegue. No pegarlo en chats, documentos, capturas o Git.
-5. Definir en Coolify:
+4. Crear un secreto del cliente y copiar su **Value**, que sólo se muestra
+   completo al crearlo. **Secret ID** identifica la credencial y no sirve para
+   autenticar IAERP. Si el Value ya quedó oculto, crear otro secreto.
+   No pegarlo en chats, documentos, capturas o Git.
+5. Definir en Coolify, en **Production Environment Variables** (no en Preview),
+   y habilitar las tres credenciales sólo para runtime:
 
    ```dotenv
    MICROSOFT_TENANT_ID=<UUID del directorio Entra>
