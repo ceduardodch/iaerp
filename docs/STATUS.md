@@ -7,22 +7,24 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Listados anuales, Tributario y Expedientes, 2 de diciembre, integrado en main y en publicación.**
-  Facturas y Compras agrupan por mes, muestran el total completo del año y
-  permiten cambiar de ejercicio. Tributario se ordena en pestañas y añade la
-  matriz enero-diciembre basada en la presentación 104 vigente, con diferencias
-  contra IAERP y cobertura de datos. Retenciones aparte del resultado de bases.
-  Expedientes permite borrar contenedores vacíos y cargar varios PDF con
-  resultados por archivo. Se conserva la copia principal con cambios ajenos.
-  Revisiones independientes sin P0/P1; 1.223 pruebas backend y 512 recorridos
-  de interfaz correctos (30 y 4 omisiones previas, respectivamente). Tipos,
-  contratos, lint y build correctos. PR #122 integrado como `cf84199`; CI de
-  interfaz/seguridad de release correcto en 46934945330. La promoción quedó
-  cancelada por una corrida atrasada del PR que compartió grupo con main.
-  Se corrige el grupo de concurrencia para aislar siempre los PR, sin cambiar
-  permisos ni controles. Publicación todavía pendiente. [Listados](validation/annual-lists-20261202.md),
-  [Tributario y Expedientes](validation/tax-regulatory-20261202.md),
-  [reglas fiscales y de conservación](adrs/0012-tax-module-scope.md).
+- **Listados anuales, Tributario y Expedientes, 2 de diciembre, publicados.**
+  PR [122](https://github.com/ceduardodch/iaerp/pull/122), con corrección de
+  concurrencia en PR [123](https://github.com/ceduardodch/iaerp/pull/123),
+  revisión de aplicación `40ecf9d`. Facturas y Compras abren el año fiscal
+  actual, con selector, acordeones mensuales y totales completos por moneda.
+  Tributario abre su matriz enero-diciembre del 104 presentado vigente y
+  compara IAERP, con retenciones aparte y ausencia distinta de cero.
+  Expedientes admite varios PDF con reintentos individuales y borrado de
+  contenedores vacíos, conservando documentos y períodos fiscales.
+  Pasaron 1.223 pruebas backend y 512 de interfaz, más revisiones independientes
+  sin P0/P1. Los nueve jobs del [flujo de publicación](https://github.com/ceduardodch/iaerp/actions/runs/46943814359)
+  constan correctos, incluido Coolify. GitHub canceló después el estado global
+  por un reintento atrasado durante su incidente; se canceló ese duplicado antes
+  de que publicara. Producción: salud, esquema, API y web en 200, rutas nuevas
+  protegidas y archivos nuevos verificados. API, web, worker, scheduler e
+  importador saludables. Copia principal con cambios ajenos intacta.
+  [Listados](validation/annual-lists-20261202.md),
+  [Tributario, Expedientes y evidencia de publicación](validation/tax-regulatory-20261202.md).
 
 - **Microsoft 365, 1 de diciembre, conectado en producción.** El [PR 120](https://github.com/ceduardodch/iaerp/pull/120) se integró como `d461522`. Facturas web/iPhone/MCP, cobranza, CRM y contratos usan el proveedor común de correo. Pasaron 1.188 pruebas backend (30 omitidas), las suites de interfaz, acceso, contratos y migraciones, más 84 regresiones finales y dos E2E de conexión; backend, seguridad y QA revisaron el candidato. Carlos autorizó el consentimiento administrativo y Entra concedió los cuatro permisos delegados. El usuario corrigió MICROSOFT_CLIENT_SECRET en Production: el servicio ya recibe el Value en lugar del Secret ID, sin exponerlo. El intento 4 de Coolify se cortó con código 255 al arrancar servicios y dejó la web sin iniciar; se repitió sólo el job de despliegue. El intento 5 del [CI y Coolify](https://github.com/ceduardodch/iaerp/actions/runs/46758600626) terminó correctamente (`vz5dai4eishkl1t7d5kyl96b`). Salud, esquema, rutas y web públicos verificados. Un flujo OAuth nuevo conectó el buzón migrado: Microsoft aparece activo para correo y Google desconectado para ese usuario/empresa. Revisar respuestas leyó 111 conversaciones y creó 0 actividades. El 2 de diciembre Carlos autorizó la prueba y luego confirmó que el correo llegó. Esa recepción consta como confirmación del usuario; la consulta independiente de Outlook no identificó el mensaje. El agente no envió un mensaje adicional ni emitió comprobantes. [Evidencia](validation/microsoft365-20261201.md), [guía](MICROSOFT365_SETUP.md) y [ADR 0031](adrs/0031-microsoft365-mail.md).
 
