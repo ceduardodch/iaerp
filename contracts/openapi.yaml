@@ -859,6 +859,228 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /invoices/annual:
+    get:
+      operationId: listAnnualInvoiceSummary
+      summary: Resumen anual completo por moneda de documentos de venta
+      description: Suma los importes positivos de todos los documentos visibles, incluidas notas de credito
+        y todos los estados no archivados; no representa ventas netas.
+      security:
+      - oauth2:
+        - invoices:read
+      parameters:
+      - $ref: '#/components/parameters/AnnualYear'
+      - $ref: '#/components/parameters/AnnualQuery'
+      - $ref: '#/components/parameters/AnnualParty'
+      - $ref: '#/components/parameters/AnnualAnalytic'
+      - $ref: '#/components/parameters/AnnualCurrency'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - READY
+          - SIGNED
+          - RECEIVED
+          - PENDING_AUTHORIZATION
+          - AUTHORIZED
+          - HISTORICAL_ISSUED
+          - NOT_AUTHORIZED
+          - REJECTED
+          - FAILED
+          - VOIDED
+      - name: documentType
+        in: query
+        schema:
+          type: string
+          enum:
+          - INVOICE
+          - CREDIT_NOTE
+      responses:
+        '200':
+          description: Todos los importes del ano y filtros, sin el limite del listado historico; divisas
+            separadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnualList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /invoices/annual/{month}:
+    get:
+      operationId: listAnnualInvoiceMonthPage
+      summary: Pagina mensual completa de documentos de venta
+      description: Suma los importes positivos de todos los documentos visibles, incluidas notas de credito
+        y todos los estados no archivados; no representa ventas netas.
+      security:
+      - oauth2:
+        - invoices:read
+      parameters:
+      - $ref: '#/components/parameters/AnnualMonth'
+      - $ref: '#/components/parameters/AnnualQuery'
+      - $ref: '#/components/parameters/AnnualParty'
+      - $ref: '#/components/parameters/AnnualAnalytic'
+      - $ref: '#/components/parameters/AnnualCurrency'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - DRAFT
+          - READY
+          - SIGNED
+          - RECEIVED
+          - PENDING_AUTHORIZATION
+          - AUTHORIZED
+          - HISTORICAL_ISSUED
+          - NOT_AUTHORIZED
+          - REJECTED
+          - FAILED
+          - VOIDED
+      - name: documentType
+        in: query
+        schema:
+          type: string
+          enum:
+          - INVOICE
+          - CREDIT_NOTE
+      - $ref: '#/components/parameters/AnnualCursor'
+      - $ref: '#/components/parameters/AnnualLimit'
+      responses:
+        '200':
+          description: Pagina mensual con DTO completo y cursor estable fecha,id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnualInvoicePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /payables/annual:
+    get:
+      operationId: listAnnualPurchaseSummary
+      summary: Resumen anual completo por moneda de compras
+      description: Cuenta todas las compras visibles; las anuladas aportan cero al total vigente. Los estados
+        se derivan de los movimientos activos. Ni un filtro ni una pagina incompleta prueban que una compra
+        fiscal carezca de cuenta vinculada.
+      security:
+      - oauth2:
+        - payables:read
+      parameters:
+      - $ref: '#/components/parameters/AnnualYear'
+      - $ref: '#/components/parameters/AnnualQuery'
+      - $ref: '#/components/parameters/AnnualParty'
+      - $ref: '#/components/parameters/AnnualAnalytic'
+      - $ref: '#/components/parameters/AnnualCurrency'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - UNPAID
+          - PARTIAL
+          - SETTLED
+          - VOIDED
+        description: OPEN y UNPAID incluyen estados publicos OPEN y PARTIAL, derivados de abonos activos
+          y reversos.
+      - name: taxClassification
+        in: query
+        schema:
+          type: string
+          enum:
+          - DEDUCTIBLE_PENDING_REVIEW
+          - DEDUCTIBLE_CONFIRMED
+          - NON_DEDUCTIBLE
+      - name: internalClassification
+        in: query
+        schema:
+          type: string
+          enum:
+          - PENDING_REVIEW
+          - REAL
+          - DECLARATION_ONLY
+      responses:
+        '200':
+          description: Todos los importes del ano y filtros, sin el limite del listado historico; divisas
+            separadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnualPurchaseList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /payables/annual/{month}:
+    get:
+      operationId: listAnnualPurchaseMonthPage
+      summary: Pagina mensual completa de compras
+      description: Cuenta todas las compras visibles; las anuladas aportan cero al total vigente. Los estados
+        se derivan de los movimientos activos. Ni un filtro ni una pagina incompleta prueban que una compra
+        fiscal carezca de cuenta vinculada.
+      security:
+      - oauth2:
+        - payables:read
+      parameters:
+      - $ref: '#/components/parameters/AnnualMonth'
+      - $ref: '#/components/parameters/AnnualQuery'
+      - $ref: '#/components/parameters/AnnualParty'
+      - $ref: '#/components/parameters/AnnualAnalytic'
+      - $ref: '#/components/parameters/AnnualCurrency'
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - UNPAID
+          - PARTIAL
+          - SETTLED
+          - VOIDED
+        description: OPEN y UNPAID incluyen estados publicos OPEN y PARTIAL, derivados de abonos activos
+          y reversos.
+      - name: taxClassification
+        in: query
+        schema:
+          type: string
+          enum:
+          - DEDUCTIBLE_PENDING_REVIEW
+          - DEDUCTIBLE_CONFIRMED
+          - NON_DEDUCTIBLE
+      - name: internalClassification
+        in: query
+        schema:
+          type: string
+          enum:
+          - PENDING_REVIEW
+          - REAL
+          - DECLARATION_ONLY
+      - $ref: '#/components/parameters/AnnualCursor'
+      - $ref: '#/components/parameters/AnnualLimit'
+      responses:
+        '200':
+          description: Pagina mensual con DTO completo y cursor estable fecha,id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnualPayablePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /invoices:
     get:
       operationId: listInvoices
@@ -2581,6 +2803,93 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /tax/annual-summary:
+    get:
+      tags:
+      - tax
+      summary: Ver bases presentadas del formulario 104 y diferencias con IAERP por año
+      operationId: get_tax_annual_summary_api_v1_tax_annual_summary_get
+      security:
+      - oauth2:
+        - tax:read
+      parameters:
+      - name: year
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 2100
+            minimum: 2000
+          - type: 'null'
+          title: Year
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaxAnnualSummaryRead'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /regulatory/folders:
+    delete:
+      tags:
+      - regulatory
+      summary: Delete Folder
+      operationId: delete_folder_api_v1_regulatory_folders_delete
+      security:
+      - oauth2:
+        - tax:write
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+          title: Idempotency-Key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/FolderDelete'
+              - $ref: '#/components/schemas/CaseDelete'
+              title: Data
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FolderDeleted'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+      description: Elimina de forma atómica sólo carpetas y expedientes vacíos. La raíz del organismo está
+        protegida; conserva períodos y evidencia.
 components:
   securitySchemes:
     oauth2:
@@ -2644,6 +2953,68 @@ components:
             finance:read: Leer resumen operativo
             tax:write: Importar evidencia tributaria y procesar reportes
   parameters:
+    AnnualYear:
+      name: year
+      in: query
+      schema:
+        type: integer
+        minimum: 2000
+        maximum: 2100
+      description: Ano de issueDate. Si se omite, usa el ano actual de America/Guayaquil.
+    AnnualMonth:
+      name: month
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: ^(20[0-9]{2}|2100)-(0[1-9]|1[0-2])$
+    AnnualQuery:
+      name: q
+      in: query
+      schema:
+        type: string
+        maxLength: 200
+      description: Busqueda literal del listado. En compras incluye proveedor, concepto, numero y categoria.
+    AnnualParty:
+      name: partyId
+      in: query
+      schema:
+        type: string
+        format: uuid
+      description: Cliente o proveedor dentro de la empresa autenticada.
+    AnnualCurrency:
+      name: currency
+      in: query
+      schema:
+        type: string
+        pattern: ^[A-Z]{3}$
+    AnnualAnalytic:
+      name: analyticValueId
+      in: query
+      schema:
+        type: array
+        maxItems: 20
+        items:
+          type: string
+          format: uuid
+      style: form
+      explode: true
+      description: Exige todas las asignaciones indicadas, igual que los listados existentes.
+    AnnualCursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        maxLength: 80
+      description: Cursor fecha:UUID devuelto por la pagina anterior; debe pertenecer al mismo mes y filtros.
+    AnnualLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -2681,6 +3052,496 @@ components:
         type: string
         format: uuid
   schemas:
+    CaseDelete:
+      properties:
+        kind:
+          type: string
+          const: case
+          title: Kind
+        id:
+          type: string
+          format: uuid
+          title: Id
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - id
+      title: CaseDelete
+    FolderDelete:
+      properties:
+        kind:
+          type: string
+          const: folder
+          title: Kind
+        path:
+          items:
+            type: string
+            maxLength: 160
+            minLength: 1
+          type: array
+          maxItems: 4
+          minItems: 1
+          title: Path
+      additionalProperties: false
+      type: object
+      required:
+      - kind
+      - path
+      title: FolderDelete
+    FolderDeleted:
+      properties:
+        deletedCaseIds:
+          items:
+            type: string
+            format: uuid
+          type: array
+          title: Deletedcaseids
+        deletedFolderNames:
+          type: integer
+          minimum: 0.0
+          title: Deletedfoldernames
+      additionalProperties: false
+      type: object
+      required:
+      - deletedCaseIds
+      - deletedFolderNames
+      title: FolderDeleted
+    TaxAnnualAmountsRead:
+      properties:
+        salesBase:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Salesbase
+        purchasesTaxedBase:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Purchasestaxedbase
+        purchasesUntaxedBase:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Purchasesuntaxedbase
+        netBase:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Netbase
+        receivedIvaWithheld:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Receivedivawithheld
+        emittedIvaWithheld100:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Emittedivawithheld100
+        receivedIncomeTaxWithheld:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Receivedincometaxwithheld
+        receivedIsdWithheld:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Receivedisdwithheld
+        nonObjectSalesBase:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Nonobjectsalesbase
+      additionalProperties: false
+      type: object
+      title: TaxAnnualAmountsRead
+    TaxAnnualComparisonTotalsRead:
+      properties:
+        declared:
+          $ref: '#/components/schemas/TaxAnnualTotalsRead'
+        recorded:
+          $ref: '#/components/schemas/TaxAnnualTotalsRead'
+        difference:
+          $ref: '#/components/schemas/TaxAnnualTotalsRead'
+      additionalProperties: false
+      type: object
+      required:
+      - declared
+      - recorded
+      - difference
+      title: TaxAnnualComparisonTotalsRead
+    TaxAnnualCoverageRead:
+      properties:
+        amount:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Amount
+        knownAmount:
+          anyOf:
+          - type: string
+            pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
+          - type: 'null'
+          title: Knownamount
+        knownMonths:
+          type: integer
+          maximum: 12.0
+          minimum: 0.0
+          title: Knownmonths
+      additionalProperties: false
+      type: object
+      required:
+      - amount
+      - knownAmount
+      - knownMonths
+      title: TaxAnnualCoverageRead
+    TaxAnnualFilingRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        caseId:
+          type: string
+          format: uuid
+          title: Caseid
+        version:
+          type: integer
+          title: Version
+        filedOn:
+          type: string
+          format: date
+          title: Filedon
+        declarationDocumentId:
+          type: string
+          format: uuid
+          title: Declarationdocumentid
+        fields:
+          items:
+            $ref: '#/components/schemas/DeclaredAmount-Output'
+          type: array
+          title: Fields
+      additionalProperties: false
+      type: object
+      required:
+      - id
+      - caseId
+      - version
+      - filedOn
+      - declarationDocumentId
+      - fields
+      title: TaxAnnualFilingRead
+    TaxAnnualMappingRead:
+      properties:
+        version:
+          type: string
+          title: Version
+        sourceUrl:
+          type: string
+          title: Sourceurl
+        verifiedFromYear:
+          type: integer
+          title: Verifiedfromyear
+        fieldCodes:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
+          title: Fieldcodes
+      additionalProperties: false
+      type: object
+      required:
+      - version
+      - sourceUrl
+      - verifiedFromYear
+      - fieldCodes
+      title: TaxAnnualMappingRead
+    TaxAnnualMonthRead:
+      properties:
+        month:
+          type: integer
+          maximum: 12.0
+          minimum: 1.0
+          title: Month
+        periodId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Periodid
+        periodStatus:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Periodstatus
+        filing:
+          anyOf:
+          - $ref: '#/components/schemas/TaxAnnualFilingRead'
+          - type: 'null'
+        declared:
+          $ref: '#/components/schemas/TaxAnnualAmountsRead'
+        recorded:
+          $ref: '#/components/schemas/TaxAnnualAmountsRead'
+        difference:
+          $ref: '#/components/schemas/TaxAnnualAmountsRead'
+        documentCount:
+          type: integer
+          title: Documentcount
+        preliminary:
+          type: boolean
+          title: Preliminary
+        limitations:
+          items:
+            type: string
+          type: array
+          title: Limitations
+      additionalProperties: false
+      type: object
+      required:
+      - month
+      - periodId
+      - periodStatus
+      - filing
+      - declared
+      - recorded
+      - difference
+      - documentCount
+      - preliminary
+      - limitations
+      title: TaxAnnualMonthRead
+    TaxAnnualSummaryRead:
+      properties:
+        year:
+          type: integer
+          maximum: 2100.0
+          minimum: 2000.0
+          title: Year
+        currency:
+          type: string
+          const: USD
+          title: Currency
+          default: USD
+        availableYears:
+          items:
+            type: integer
+          type: array
+          title: Availableyears
+        months:
+          items:
+            $ref: '#/components/schemas/TaxAnnualMonthRead'
+          type: array
+          maxItems: 12
+          minItems: 12
+          title: Months
+        totals:
+          $ref: '#/components/schemas/TaxAnnualComparisonTotalsRead'
+        mapping:
+          $ref: '#/components/schemas/TaxAnnualMappingRead'
+        limitations:
+          items:
+            type: string
+          type: array
+          title: Limitations
+      additionalProperties: false
+      type: object
+      required:
+      - year
+      - availableYears
+      - months
+      - totals
+      - mapping
+      - limitations
+      title: TaxAnnualSummaryRead
+    TaxAnnualTotalsRead:
+      properties:
+        salesBase:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        purchasesTaxedBase:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        purchasesUntaxedBase:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        netBase:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        receivedIvaWithheld:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        emittedIvaWithheld100:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        receivedIncomeTaxWithheld:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        receivedIsdWithheld:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+        nonObjectSalesBase:
+          $ref: '#/components/schemas/TaxAnnualCoverageRead'
+      additionalProperties: false
+      type: object
+      required:
+      - salesBase
+      - purchasesTaxedBase
+      - purchasesUntaxedBase
+      - netBase
+      - receivedIvaWithheld
+      - emittedIvaWithheld100
+      - receivedIncomeTaxWithheld
+      - receivedIsdWithheld
+      - nonObjectSalesBase
+      title: TaxAnnualTotalsRead
+    AnnualCurrencyTotal:
+      type: object
+      additionalProperties: false
+      required:
+      - currency
+      - count
+      - total
+      properties:
+        currency:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        total:
+          type: string
+          pattern: ^[0-9]+(?:\.[0-9]{1,2})?$
+          description: Decimal exacto serializado como texto, sin conversion de moneda.
+    AnnualListMonth:
+      type: object
+      additionalProperties: false
+      required:
+      - month
+      - count
+      - totals
+      properties:
+        month:
+          type: string
+          pattern: ^(20[0-9]{2}|2100)-(0[1-9]|1[0-2])$
+        count:
+          type: integer
+          minimum: 0
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnualCurrencyTotal'
+    AnnualList:
+      type: object
+      additionalProperties: false
+      required:
+      - year
+      - availableYears
+      - totalCount
+      - totals
+      - months
+      properties:
+        year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        availableYears:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 2000
+            maximum: 2100
+          description: Anos de la empresa sin filtros operativos, mas el actual y el consultado; orden descendente.
+        totalCount:
+          type: integer
+          minimum: 0
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnualCurrencyTotal'
+        months:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnualListMonth'
+    AnnualPurchaseList:
+      type: object
+      additionalProperties: false
+      required:
+      - year
+      - availableYears
+      - totalCount
+      - totals
+      - months
+      properties:
+        year:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        availableYears:
+          type: array
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 2000
+            maximum: 2100
+          description: Anos de la empresa sin filtros operativos, mas el actual y el consultado; orden descendente.
+        totalCount:
+          type: integer
+          minimum: 0
+        totals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnualCurrencyTotal'
+        months:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnnualListMonth'
+        linkedFiscalDocumentIds:
+          type: array
+          default: []
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Vinculos de todos los documentos fiscales del ano en el tenant, incluidas compras anuladas;
+            independiente del ano de la cuenta, proveedor, busqueda y filtros de estado o clasificacion.
+    AnnualInvoicePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/SalesDocument'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          maxLength: 80
+    AnnualPayablePage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Payable'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+          maxLength: 80
     MailIntegrationStatus:
       properties:
         microsoftConnected:

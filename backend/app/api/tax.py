@@ -66,6 +66,7 @@ from app.schemas.tax import (
     TaxPeriodStatusUpdate,
     TaxXmlRecoveryJobRead,
 )
+from app.schemas.tax_annual_summary import TaxAnnualSummaryRead
 from app.services import analytics, fiscal_settings, receivables
 from app.services.tax import annexes as annexes_service
 from app.services.tax import ats_customers as ats_customers_service
@@ -84,6 +85,7 @@ from app.services.tax import iva as iva_service
 from app.services.tax import periods as periods_service
 from app.services.tax import received_reports as received_reports_service
 from app.services.tax import reporting as reporting_service
+from app.services.tax.annual_summary import read_annual_summary
 from app.services.tax.formatting import format_amount
 from app.services.unit_of_work import append_audit, execute_idempotent
 
@@ -94,6 +96,19 @@ IdempotencyKey = Annotated[
     Header(alias="Idempotency-Key", min_length=16, max_length=128),
 ]
 Session = Annotated[AsyncSession, Depends(get_session)]
+
+
+@router.get(
+    "/annual-summary",
+    response_model=TaxAnnualSummaryRead,
+    summary="Ver bases presentadas del formulario 104 y diferencias con IAERP por año",
+)
+async def get_tax_annual_summary(
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("tax:read"))],
+    year: Annotated[int | None, Query(ge=2000, le=2100)] = None,
+) -> TaxAnnualSummaryRead:
+    return await read_annual_summary(session, context, year=year)
 
 
 @router.get(

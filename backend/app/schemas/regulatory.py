@@ -125,3 +125,25 @@ class RegulatoryNames(RegulatoryModel):
     folders: list[FolderName]
     cases: list[ItemName]
     documents: list[ItemName]
+
+
+class FolderDelete(RegulatoryModel):
+    kind: Literal["folder"]
+    path: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(
+        min_length=1, max_length=4
+    )
+
+    @field_validator("path")
+    @classmethod
+    def check_authority(cls, path: list[str]) -> list[str]:
+        return FolderName.check_authority(path)
+
+
+class CaseDelete(RegulatoryModel):
+    kind: Literal["case"]
+    id: uuid.UUID
+
+
+class FolderDeleted(RegulatoryModel):
+    deleted_case_ids: list[uuid.UUID]
+    deleted_folder_names: int = Field(ge=0)

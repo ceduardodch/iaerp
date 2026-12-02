@@ -1,8 +1,11 @@
+import { decimalLabel, fiscalYear } from '../../utils/annualDocuments'
 import { Fragment, useDeferredValue, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
   apiRequest,
+  fetchAnnualDocumentOverview,
+  fetchAnnualDocumentRows,
   idempotencyKey,
   type BankStatementImport,
   type AnalyticClassification,
@@ -25,6 +28,7 @@ import {
 import { AnalyticClassificationPicker } from '../analytics/AnalyticClassificationPicker'
 import { BankCreditReviews } from '../banking/BankCreditReviews'
 import { ErpConfirmDialog } from '../erp/ErpConfirmDialog'
+import { AnnualMonthList, AnnualTotal, AnnualYearSelect } from '../erp/AnnualList'
 import { PurchaseClassificationBoard } from './PurchaseClassificationBoard'
 import { PurchaseCancellationDetails, PurchaseCancellationDialog } from './PurchaseCancellationDialog'
 import './PurchasesPage.css'
@@ -800,13 +804,60 @@ export function PurchasesPage({
   }, [restoreReviewFocusId, reviewingFiscalId])
   const [groupByClassificationId, setGroupByClassificationId] = useState('')
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase())
-  // El filtro se resuelve en el servidor para no depender de una lista que
-  // podría venir acotada.
-  const payablesQuery = useQuery({
-    queryKey: ['payables', partyFilterId ?? 'todos'],
-    queryFn: () => apiRequest<Payable[]>(token, partyFilterId ? `/payables?partyId=${partyFilterId}` : '/payables'),
+  const [year, setYear] = useState(fiscalYear)
+  const annualParameters = new URLSearchParams({ year: String(year) })
+  if (partyFilterId) annualParameters.set('partyId', partyFilterId)
+  if ((view === 'LIST' || view === 'BOARD') && deferredQuery) annualParameters.set('q', deferredQuery)
+  if (view === 'LIST') {
+    if (statusFilter !== 'ALL') annualParameters.set('status', statusFilter)
+    if (taxFilter !== 'ALL') annualParameters.set('taxClassification', taxFilter === 'DECLARABLE' ? 'DEDUCTIBLE_CONFIRMED' : taxFilter === 'PENDING' ? 'DEDUCTIBLE_PENDING_REVIEW' : 'NON_DEDUCTIBLE')
+    if (internalFilter !== 'ALL') annualParameters.set('internalClassification', internalFilter === 'PENDING' ? 'PENDING_REVIEW' : internalFilter)
+  }
+  const annualFilters = annualParameters.toString()
+  const overviewQuery = useQuery({
+    queryKey: ['payables', context.tenantId, 'annual-overview', annualFilters],
+    queryFn: ({ signal }) => fetchAnnualDocumentOverview(token, 'payables', annualParameters, signal),
   })
-  const fiscalQuery = useQuery({ queryKey: ['tax', 'purchases'], queryFn: () => apiRequest<PurchaseDocument[]>(token, '/tax/purchases') })
+  const annualRowsQuery = useQuery({
+    queryKey: ['payables', context.tenantId, 'annual-rows', annualFilters, overviewQuery.data],
+    queryFn: ({ signal }) => fetchAnnualDocumentRows<Payable>(token, 'payables', annualParameters, overviewQuery.data!, signal),
+    enabled: Boolean(overviewQuery.data) && !overviewQuery.error && view === 'BOARD',
+  })
+  // Reconciliation and SRI relationships can refer to an account from another issue year.
+  const allYearsPartyId = view === 'BANK' ? partyFilterId : undefined
+  const bankPayablesQuery = useQuery({
+    queryKey: ['payables', context.tenantId, 'all-years', allYearsPartyId ?? 'todos'],
+    queryFn: ({ signal }) => apiRequest<Payable[]>(token, allYearsPartyId ? `/payables?partyId=${allYearsPartyId}` : '/payables', { signal }),
+    enabled: view === 'BANK' || view === 'SRI',
+  })
+  const [visibleMonths, setVisibleMonths] = useState<{ filters: string; rows: Record<string, Payable[]> }>({ filters: '', rows: {} })
+  const visibleRows = visibleMonths.filters === annualFilters ? Object.values(visibleMonths.rows).flat() : []
+  const payablesQuery = {
+    ...annualRowsQuery,
+    data: view === 'SRI' ? bankPayablesQuery.error ? undefined : bankPayablesQuery.data : overviewQuery.error ? undefined : view === 'LIST' ? visibleRows : annualRowsQuery.error ? undefined : annualRowsQuery.data,
+    error: view === 'SRI' ? bankPayablesQuery.error : overviewQuery.error ?? (view === 'LIST' ? null : annualRowsQuery.error),
+    isPending: view === 'SRI' ? bankPayablesQuery.isPending : overviewQuery.isPending || (view !== 'LIST' && annualRowsQuery.isPending),
+  }
+  function updateVisibleMonth(month: string, rows: Payable[]) {
+    if (!rows.length && visibleMonths.filters === annualFilters) {
+      const hidden = new Set((visibleMonths.rows[month] ?? []).map((item) => item.id))
+      if (hidden.size) setSelectedPayableIds((current) => current.filter((id) => !hidden.has(id)))
+    }
+    setVisibleMonths((current) => {
+      if (current.filters === annualFilters && current.rows[month] === rows) return current
+      return { filters: annualFilters, rows: { ...(current.filters === annualFilters ? current.rows : {}), [month]: rows } }
+    })
+  }
+  const fiscalAuxiliaryQuery = useQuery({ queryKey: ['tax', 'purchases', context.tenantId, 'all-years'], queryFn: ({ signal }) => apiRequest<PurchaseDocument[]>(token, '/tax/purchases', { signal }), enabled: view !== 'SRI' })
+  const sriFiscalQuery = useQuery({ queryKey: ['tax', 'purchases', context.tenantId, year], queryFn: ({ signal }) => apiRequest<PurchaseDocument[]>(token, `/tax/purchases?year=${year}`, { signal }), enabled: view === 'SRI' })
+  const fiscalQuery = view === 'SRI' ? sriFiscalQuery : fiscalAuxiliaryQuery
+  useEffect(() => {
+    setSelectedFiscalIds([]); setSelectedPayableIds([]); setSelectedPayableId(null)
+    setReviewingFiscalId(null); setEditingTagsFor(null); setCancellingDocument(null)
+    setBulkReviewOpen(false); setBulkClassificationOpen(false); setReviewNotice('')
+    bulkRequestKeyRef.current = idempotencyKey('web-sri-purchase-bulk-review')
+    bulkClassificationKeyRef.current = idempotencyKey('web-payable-bulk-classification')
+  }, [year, partyFilterId, statusFilter, taxFilter, internalFilter, deferredQuery, view])
   const classificationsQuery = useQuery({ queryKey: ['analytic-classifications'], queryFn: () => apiRequest<AnalyticClassification[]>(token, '/analytic-classifications') })
   const matchingPayables = (payablesQuery.data ?? []).filter((item) => {
     const haystack = `${item.supplierName ?? ''} ${item.description} ${item.documentNumber ?? ''} ${item.category}`.toLocaleLowerCase()
@@ -822,15 +873,15 @@ export function PurchasesPage({
       || item.internalClassification === internalFilter
     return statusMatches && taxMatches && internalMatches
   })
-  const linkedFiscalIds = new Set((payablesQuery.data ?? []).map((item) => item.fiscalDocumentId).filter(Boolean))
+  const linkedFiscalIds = new Set(view === 'SRI' ? (bankPayablesQuery.data ?? []).flatMap((item) => item.fiscalDocumentId ? [item.fiscalDocumentId] : []) : overviewQuery.data?.linkedFiscalDocumentIds ?? [])
   const fiscalById = new Map((fiscalQuery.data ?? []).map((item) => [item.id, item]))
   const payableByFiscalId = new Map<string, Payable>((payablesQuery.data ?? []).filter((item) => item.fiscalDocumentId).map((item) => [item.fiscalDocumentId as string, item]))
-  const pendingFiscal = (fiscalQuery.data ?? []).filter((item) => {
+  const pendingFiscal = (payablesQuery.isPending || payablesQuery.error ? [] : fiscalQuery.data ?? []).filter((item) => {
     if (item.lifecycleStatus === 'CANCELLED' || payableByFiscalId.get(item.id)?.status === 'VOIDED') return false
     if (!linkedFiscalIds.has(item.id)) return true
     return payableByFiscalId.get(item.id)?.taxClassification === 'DEDUCTIBLE_PENDING_REVIEW'
   })
-  const cancelledUnlinkedFiscal = (fiscalQuery.data ?? []).filter((item) => item.lifecycleStatus === 'CANCELLED' && !linkedFiscalIds.has(item.id))
+  const cancelledUnlinkedFiscal = (overviewQuery.data?.linkedFiscalDocumentIds ? fiscalQuery.data ?? [] : []).filter((item) => item.issueDate?.slice(0, 4) === String(year) && item.lifecycleStatus === 'CANCELLED' && !linkedFiscalIds.has(item.id))
   const selectablePendingFiscal = pendingFiscal.slice(0, 100)
   const reviewingFiscal = pendingFiscal.find((item) => item.id === reviewingFiscalId)
   const selectedFiscalDocuments = pendingFiscal.filter((item) => selectedFiscalIds.includes(item.id))
@@ -851,25 +902,15 @@ export function PurchasesPage({
   }, [selectablePayables, selectedPayableIds])
   const selectedPayable = (payablesQuery.data ?? []).find((item) => item.id === selectedPayableId)
   const selectedClassification = (classificationsQuery.data ?? []).find((item) => item.id === groupByClassificationId)
-  const payableGroups = groupByClassificationId
-    ? Array.from(payables.reduce((groups, payable) => {
+  function groupPurchases(items: Payable[]): Array<[string, Payable[]]> {
+    return groupByClassificationId ? Array.from(items.reduce((groups, payable) => {
       const assignment = (payable.analyticAssignments ?? []).find((item) => item.classificationId === groupByClassificationId)
       const key = assignment ? assignment.path.map((part) => part.name).join(' / ') : 'Sin clasificar'
       groups.set(key, [...(groups.get(key) ?? []), payable])
       return groups
-    }, new Map<string, Payable[]>()).entries())
-    // Sin agrupación por tag, se agrupa por mes: una lista corrida de compras
-    // de varios meses obliga a leer fecha por fecha para ubicarse.
-    : Array.from(payables.reduce((groups, payable) => {
-      const key = payable.issueDate.slice(0, 7)
-      groups.set(key, [...(groups.get(key) ?? []), payable])
-      return groups
-    }, new Map<string, Payable[]>()).entries())
-      .sort(([izquierda], [derecha]) => derecha.localeCompare(izquierda))
-      .map(([mes, items]) => [
-        new Date(`${mes}-01T12:00:00`).toLocaleDateString('es-EC', { month: 'long', year: 'numeric' }),
-        items,
-      ] as [string, Payable[]])
+    }, new Map<string, Payable[]>()).entries()) : [['', items]]
+  }
+  const reloadPurchases = () => { void queryClient.invalidateQueries({ queryKey: ['payables', context.tenantId] }) }
 
   if (isCreating) return <PurchaseForm token={token} draft={draft} onCancel={() => { setIsCreating(false); setDraft(undefined) }} onSaved={() => { setIsCreating(false); setDraft(undefined); void queryClient.invalidateQueries({ queryKey: ['payables'] }); void queryClient.invalidateQueries({ queryKey: ['tax'] }) }} />
 
@@ -935,7 +976,12 @@ export function PurchasesPage({
 
   return (
     <>
-      <ErpPageHeader eyebrow="Compras y gastos" title="Compras" subtitle="Conserva lo declarado al SRI y marca aparte qué gastos son reales para tu control por proyectos." actions={<ErpButton variant="secondary" onClick={() => setIsCreating(true)}>Nueva compra manual</ErpButton>} />
+      <ErpPageHeader eyebrow="Compras y gastos" title="Compras" subtitle="Conserva lo declarado al SRI y marca aparte qué gastos son reales para tu control por proyectos." meta={<AnnualTotal label={view === 'BANK' ? 'Compras registradas · total vigente' : 'Total vigente'} year={year} data={overviewQuery.data} error={overviewQuery.error} pending={overviewQuery.isPending} filtered={Boolean(partyFilterId || (view !== 'SRI' && view !== 'BANK' && deferredQuery) || (view === 'LIST' && (statusFilter !== 'ALL' || taxFilter !== 'ALL' || internalFilter !== 'ALL')))} />} actions={<ErpButton variant="secondary" onClick={() => setIsCreating(true)}>Nueva compra manual</ErpButton>} />
+      <ErpToolbar ariaLabel="Año de compras">
+        <AnnualYearSelect label="Año de compras" year={year} years={overviewQuery.data?.availableYears} onChange={setYear} />
+        <p className="fine-print">Las compras anuladas se conservan en el historial y no suman al total vigente.</p>
+      </ErpToolbar>
+      {overviewQuery.error ? <div className="annual-list-retry"><p className="form-error" role="alert">{overviewQuery.error.message}</p><ErpButton onClick={reloadPurchases}>Volver a cargar</ErpButton></div> : null}
       {view === 'SRI' && selectedFiscalDocuments.length ? <ErpToolbar ariaLabel="Acciones para compras SRI seleccionadas">
         <p className="purchase-bulk-selection-status" role="status"><strong>{selectedFiscalDocuments.length} {selectedFiscalDocuments.length === 1 ? 'seleccionada' : 'seleccionadas'}</strong><span>Total ${formatAmount(selectedFiscalTotal)}</span></p>
         <ErpButton variant="ghost" onClick={clearFiscalSelection}>Cancelar selección</ErpButton>
@@ -962,6 +1008,7 @@ export function PurchasesPage({
         {view === 'LIST' || view === 'BOARD' ? <label className="search-field"><span>Buscar compra</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Proveedor, concepto o número" /></label> : null}
         {view === 'LIST' && (classificationsQuery.data ?? []).length ? <label className="search-field"><span>Agrupar por tag</span><select value={groupByClassificationId} onChange={(event) => setGroupByClassificationId(event.target.value)}><option value="">Sin agrupación</option>{classificationsQuery.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : null}
       </ErpToolbar>}
+      {view === 'LIST' && fiscalQuery.error ? <p className="form-error" role="alert">No se pudo consultar el desglose fiscal: {fiscalQuery.error.message}</p> : null}
       {reviewNotice ? <p className="purchase-review-status" role="status" tabIndex={-1} ref={reviewStatusRef}>{reviewNotice}</p> : null}
       {view === 'SRI' ? bulkReviewOpen ? (
         <SriBulkReview
@@ -979,7 +1026,8 @@ export function PurchasesPage({
         <ErpPanel title="Pendientes de revisar desde el SRI" count={pendingFiscal.length}>
           <p className="fine-print">Selecciona varias compras para aplicar la misma revisión o abre una para tratarla por separado.</p>
           {pendingFiscal.length > 100 ? <p className="fine-print">Puedes procesar hasta 100 comprobantes por lote.</p> : null}
-          {fiscalQuery.isPending ? <p aria-busy="true">Cargando comprobantes SRI…</p> : null}
+          {fiscalQuery.isPending || payablesQuery.isPending ? <p aria-busy="true">Cargando comprobantes SRI de {year}…</p> : null}
+          {payablesQuery.error ? <p className="form-error" role="alert">{payablesQuery.error.message}</p> : null}
           {fiscalQuery.error ? <p className="form-error" role="alert">{fiscalQuery.error.message}</p> : null}
           {pendingFiscal.length ? <><div className="purchase-sri-select-all"><label className="purchase-sri-checkbox"><input ref={selectAllFiscalRef} type="checkbox" checked={selectedFiscalDocuments.length > 0 && selectedFiscalDocuments.length === selectablePendingFiscal.length} onChange={(event) => setSelectedFiscalIds(event.target.checked ? selectablePendingFiscal.map((item) => item.id) : [])} aria-label={`Seleccionar los ${selectablePendingFiscal.length} comprobantes visibles`} /></label><span>Seleccionar visibles</span></div><div className="table-wrap" tabIndex={0} aria-label="Comprobantes SRI pendientes de revisar">
             <table className="erp-responsive-table purchase-table purchase-sri-table">
@@ -1001,10 +1049,10 @@ export function PurchasesPage({
                 </tr>
               })}</tbody>
             </table>
-          </div></> : !fiscalQuery.isPending ? <ErpEmptyState title="Todo revisado" description="No quedan comprobantes del SRI pendientes de clasificar." /> : null}
+          </div></> : !fiscalQuery.isPending && !payablesQuery.isPending && !payablesQuery.error && !fiscalQuery.error ? <ErpEmptyState title="Todo revisado" description="No quedan comprobantes del SRI pendientes de clasificar." /> : null}
         </ErpPanel>
       ) : null}
-      {view === 'BANK' ? <><BankReconciliation token={token} payables={payablesQuery.data ?? []} onCreateExpense={(expenseDraft) => { setDraft(expenseDraft); setIsCreating(true) }} /><RuleManager token={token} /></> : null}
+      {view === 'BANK' ? bankPayablesQuery.isPending ? <p aria-busy="true">Cargando todas las cuentas para conciliar…</p> : bankPayablesQuery.error ? <div className="annual-list-retry"><p className="form-error" role="alert">{bankPayablesQuery.error.message}</p><ErpButton onClick={() => void bankPayablesQuery.refetch()}>Volver a cargar las cuentas</ErpButton></div> : <><BankReconciliation token={token} payables={bankPayablesQuery.data ?? []} onCreateExpense={(expenseDraft) => { setDraft(expenseDraft); setIsCreating(true) }} /><RuleManager token={token} /></> : null}
       {view === 'BOARD' ? payablesQuery.isPending ? <p aria-busy="true">Cargando compras…</p> :
         payablesQuery.error ? <p className="form-error" role="alert">{payablesQuery.error.message}</p> :
         <PurchaseClassificationBoard
@@ -1029,10 +1077,10 @@ export function PurchasesPage({
           }}
         />
       ) : (
-        <ErpPanel title={selectedClassification ? `Compras por ${selectedClassification.name}` : 'Cuentas por pagar'} count={payables.length}>
+        <ErpPanel title={selectedClassification ? `Compras por ${selectedClassification.name}` : 'Cuentas por pagar'} count={overviewQuery.data?.totalCount}>
           {payablesQuery.isPending ? <p aria-busy="true">Cargando compras…</p> : null}
           {payablesQuery.error ? <p className="form-error" role="alert">{payablesQuery.error.message}</p> : null}
-          {payables.length ? <><div className="purchase-sri-select-all"><label className="purchase-sri-checkbox"><input ref={selectAllPayableRef} type="checkbox" disabled={!selectablePayables.length} checked={selectablePayables.length > 0 && selectablePayables.every((item) => selectedPayableIds.includes(item.id))} onChange={(event) => setSelectedPayableIds(event.target.checked ? selectablePayables.map((item) => item.id) : [])} aria-label={`Seleccionar las ${selectablePayables.length} compras visibles`} /></label><span>Seleccionar visibles para editar en lote</span></div><div className="table-wrap" tabIndex={0} aria-label="Listado de compras y cuentas por pagar"><table className="erp-responsive-table purchase-table purchase-list-table"><thead><tr><th className="purchase-sri-select-cell" scope="col"><span className="sr-only">Selección</span></th><th>Compra</th><th>Proveedor</th><th>Fecha</th><th>Total</th><th>Saldo</th><th>Desglose IVA</th><th>Estado</th><th>Tributario</th><th>Interno</th><th>Clasificaciones</th><th>Acciones</th></tr></thead>{payableGroups.map(([group, items]) => <tbody key={group}><tr><th colSpan={12} scope="colgroup" className="purchase-group-heading">{group} · {items.length} compra{items.length === 1 ? '' : 's'} · ${formatAmount(items.filter((item) => item.status !== 'VOIDED').reduce((total, item) => total + Number(item.total), 0))} vigentes{items.some((item) => item.status === 'VOIDED') ? ` · ${items.filter((item) => item.status === 'VOIDED').length} ${items.filter((item) => item.status === 'VOIDED').length === 1 ? 'anulada' : 'anuladas'}` : ''}</th></tr>{items.map((item) => { const fiscal = item.fiscalDocumentId ? fiscalById.get(item.fiscalDocumentId) : undefined; const assignments = item.analyticAssignments ?? []; const editing = editingTagsFor === item.id; const selected = selectedPayableIds.includes(item.id); const selectable = item.status !== 'VOIDED' && (selected || selectedPayableIds.length < 100); const fiscalLabel = item.status === 'VOIDED' ? 'Fuera del cálculo' : item.taxClassification === 'DEDUCTIBLE_CONFIRMED' ? 'Para declaración' : item.taxClassification === 'NON_DEDUCTIBLE' ? 'No deducible' : 'Pendiente de revisar'; const internalLabel = item.status === 'VOIDED' ? 'Histórico' : item.internalClassification === 'REAL' ? 'Gasto real' : item.internalClassification === 'DECLARATION_ONLY' ? 'Solo tributario' : 'Pendiente de revisar'; return <Fragment key={item.id}><tr aria-selected={selected}><td className="purchase-sri-select-cell"><label className="purchase-sri-checkbox"><input type="checkbox" checked={selected} disabled={!selectable} onChange={() => togglePayableSelection(item.id)} aria-label={`Seleccionar compra ${item.documentNumber ?? item.description}`} /></label></td><td><strong>{item.description}</strong><small>{item.category} · {item.documentNumber ?? 'Sin factura'}</small>{canCancelPurchase && item.status !== 'VOIDED' && fiscal?.docType === 'FACTURA' && fiscal.lifecycleStatus !== 'CANCELLED' ? <ErpButton variant="danger" className="purchase-row-cancel" aria-label={`Anular compra ${item.documentNumber ?? item.description}`} onClick={() => setCancellingDocument(fiscal)}>Anular</ErpButton> : null}</td><td>{item.supplierName ?? 'Sin proveedor'}</td><td>{item.issueDate}<small>{item.dueDate ? `Vence ${item.dueDate}` : 'Sin fecha acordada'}</small></td><td>${formatAmount(item.total)}</td><td>${formatAmount(item.openAmount)}</td><td>{fiscal?.taxes.length ? <ul className="purchase-tax-breakdown">{fiscal.taxes.map((tax, index) => <li key={`${tax.sriTaxCode}-${index}`}><span>{tax.taxBracket === 'GRAVADO' ? 'Gravado' : tax.taxBracket} {formatAmount(tax.rate)}%</span><strong>${formatAmount(tax.taxAmount)}</strong><small>Base ${formatAmount(tax.baseAmount)}</small></li>)}</ul> : 'Sin desglose confirmado'}</td><td>{statusBadge(item)}</td><td><ErpStatusBadge tone={item.status === 'VOIDED' ? 'neutral' : item.taxClassification === 'DEDUCTIBLE_CONFIRMED' ? 'success' : 'warning'}>{fiscalLabel}</ErpStatusBadge></td><td><ErpStatusBadge tone={item.status === 'VOIDED' ? 'neutral' : item.internalClassification === 'REAL' ? 'success' : 'warning'}>{internalLabel}</ErpStatusBadge></td><td>{assignments.length ? assignments.map((assignment) => <small key={assignment.classificationId}>{assignment.classificationName}: {assignment.path.map((part) => part.name).join(' / ')}</small>) : '—'}</td><td><ErpButton variant="secondary" disabled={item.status === 'VOIDED'} onClick={() => setEditingTagsFor(editing ? null : item.id)}>{editing ? 'Cerrar edición' : 'Editar clasificación'}</ErpButton><ErpButton variant="ghost" onClick={() => setSelectedPayableId(item.id)}>{item.status === 'OPEN' || item.status === 'PARTIAL' ? 'Pagar' : 'Historial'}</ErpButton></td></tr>{editing ? <tr><td colSpan={12}><PayableClassificationEditor token={token} payable={item} onSaved={() => { setEditingTagsFor(null); setReviewNotice('Clasificación de la compra actualizada.'); void queryClient.invalidateQueries({ queryKey: ['payables'] }); void queryClient.invalidateQueries({ queryKey: ['tax'] }) }} /></td></tr> : null}</Fragment> })}</tbody>)}</table></div></> : !payablesQuery.isPending ? <ErpEmptyState title="No hay compras en esta vista" description="Cambia los filtros o registra una nueva compra." /> : null}
+          {!overviewQuery.error && overviewQuery.data?.months.length ? <><div className="purchase-sri-select-all"><label className="purchase-sri-checkbox"><input ref={selectAllPayableRef} type="checkbox" disabled={!selectablePayables.length} checked={selectablePayables.length > 0 && selectablePayables.every((item) => selectedPayableIds.includes(item.id))} onChange={(event) => setSelectedPayableIds(event.target.checked ? selectablePayables.map((item) => item.id) : [])} aria-label={`Seleccionar las ${selectablePayables.length} compras visibles`} /></label><span>Seleccionar visibles para editar en lote</span></div><div className="month-group-list" aria-label="Compras por mes">{overviewQuery.data?.months.map((month, index) => <AnnualMonthList<Payable> key={`${annualFilters}-${month.month}`} token={token} tenantId={context.tenantId} endpoint="payables" parameters={annualParameters} month={month} first={index === 0} noun="compra" onRowsChange={updateVisibleMonth}>{(monthItems) => <><div className="table-wrap" tabIndex={0} aria-label={`Compras de ${month.month}`}><table className="erp-responsive-table purchase-table purchase-list-table"><thead><tr><th className="purchase-sri-select-cell" scope="col"><span className="sr-only">Selección</span></th><th>Compra</th><th>Proveedor</th><th>Fecha</th><th>Total</th><th>Saldo</th><th>Desglose IVA</th><th>Estado</th><th>Tributario</th><th>Interno</th><th>Clasificaciones</th><th>Acciones</th></tr></thead>{groupPurchases(monthItems).map(([group, items]) => <tbody key={group}>{group ? <tr><th colSpan={12} scope="colgroup" className="purchase-group-heading">{group} · {items.length} compra{items.length === 1 ? '' : 's'}</th></tr> : null}{items.map((item) => { const fiscal = item.fiscalDocumentId ? fiscalById.get(item.fiscalDocumentId) : undefined; const assignments = item.analyticAssignments ?? []; const editing = editingTagsFor === item.id; const selected = selectedPayableIds.includes(item.id); const selectable = item.status !== 'VOIDED' && (selected || selectedPayableIds.length < 100); const fiscalLabel = item.status === 'VOIDED' ? 'Fuera del cálculo' : item.taxClassification === 'DEDUCTIBLE_CONFIRMED' ? 'Para declaración' : item.taxClassification === 'NON_DEDUCTIBLE' ? 'No deducible' : 'Pendiente de revisar'; const internalLabel = item.status === 'VOIDED' ? 'Histórico' : item.internalClassification === 'REAL' ? 'Gasto real' : item.internalClassification === 'DECLARATION_ONLY' ? 'Solo tributario' : 'Pendiente de revisar'; return <Fragment key={item.id}><tr aria-selected={selected}><td className="purchase-sri-select-cell"><label className="purchase-sri-checkbox"><input type="checkbox" checked={selected} disabled={!selectable} onChange={() => togglePayableSelection(item.id)} aria-label={`Seleccionar compra ${item.documentNumber ?? item.description}`} /></label></td><td><strong>{item.description}</strong><small>{item.category} · {item.documentNumber ?? 'Sin factura'}</small>{canCancelPurchase && item.status !== 'VOIDED' && fiscal?.docType === 'FACTURA' && fiscal.lifecycleStatus !== 'CANCELLED' ? <ErpButton variant="danger" className="purchase-row-cancel" aria-label={`Anular compra ${item.documentNumber ?? item.description}`} onClick={() => setCancellingDocument(fiscal)}>Anular</ErpButton> : null}</td><td>{item.supplierName ?? 'Sin proveedor'}</td><td>{item.issueDate}<small>{item.dueDate ? `Vence ${item.dueDate}` : 'Sin fecha acordada'}</small></td><td>${decimalLabel(item.total)}</td><td>${decimalLabel(item.openAmount)}</td><td>{fiscal?.taxes.length ? <ul className="purchase-tax-breakdown">{fiscal.taxes.map((tax, index) => <li key={`${tax.sriTaxCode}-${index}`}><span>{tax.taxBracket === 'GRAVADO' ? 'Gravado' : tax.taxBracket} {formatAmount(tax.rate)}%</span><strong>${formatAmount(tax.taxAmount)}</strong><small>Base ${formatAmount(tax.baseAmount)}</small></li>)}</ul> : fiscalQuery.error ? 'Desglose no disponible' : fiscalQuery.isPending ? 'Cargando desglose…' : 'Sin desglose confirmado'}</td><td>{statusBadge(item)}</td><td><ErpStatusBadge tone={item.status === 'VOIDED' ? 'neutral' : item.taxClassification === 'DEDUCTIBLE_CONFIRMED' ? 'success' : 'warning'}>{fiscalLabel}</ErpStatusBadge></td><td><ErpStatusBadge tone={item.status === 'VOIDED' ? 'neutral' : item.internalClassification === 'REAL' ? 'success' : 'warning'}>{internalLabel}</ErpStatusBadge></td><td>{assignments.length ? assignments.map((assignment) => <small key={assignment.classificationId}>{assignment.classificationName}: {assignment.path.map((part) => part.name).join(' / ')}</small>) : '—'}</td><td><ErpButton variant="secondary" disabled={item.status === 'VOIDED'} onClick={() => setEditingTagsFor(editing ? null : item.id)}>{editing ? 'Cerrar edición' : 'Editar clasificación'}</ErpButton><ErpButton variant="ghost" onClick={() => setSelectedPayableId(item.id)}>{item.status === 'OPEN' || item.status === 'PARTIAL' ? 'Pagar' : 'Historial'}</ErpButton></td></tr>{editing ? <tr><td colSpan={12}><PayableClassificationEditor token={token} payable={item} onSaved={() => { setEditingTagsFor(null); setReviewNotice('Clasificación de la compra actualizada.'); void queryClient.invalidateQueries({ queryKey: ['payables'] }); void queryClient.invalidateQueries({ queryKey: ['tax'] }) }} /></td></tr> : null}</Fragment> })}</tbody>)}</table></div></>}</AnnualMonthList>)}</div></> : !payablesQuery.isPending && !payablesQuery.error ? <ErpEmptyState title="No hay compras en esta vista" description="Cambia los filtros o registra una nueva compra." /> : null}
         </ErpPanel>
       ) : null}
       {view === 'LIST' && (statusFilter === 'ALL' || statusFilter === 'VOIDED') && cancelledUnlinkedFiscal.length ? <ErpPanel title="Anuladas sin cuenta por pagar" count={cancelledUnlinkedFiscal.length}>

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from datetime import date
 from decimal import Decimal
 
+import pytest
 import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -29,6 +30,14 @@ USER_B = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 
 _schema_ready = False
+
+
+@pytest.fixture
+def non_overdue_receivable_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Balance tests run on their fixed invoice's due day, never wall-clock time."""
+    from app.services import receivables
+
+    monkeypatch.setattr(receivables, "today_in_fiscal_timezone", lambda: date(2026, 12, 1))
 
 
 async def _clear_tables(connection: AsyncConnection) -> None:

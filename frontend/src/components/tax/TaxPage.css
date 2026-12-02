@@ -503,3 +503,38 @@
     justify-self: start;
   }
 }
+
+.tax-section-tabs { min-width: 0; margin-block-end: 1rem; }
+.tax-section-tabs .erp-toolbar { display: block; padding: .35rem; }
+.tax-section-tabs .erp-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; gap: .4rem; }
+.tax-section-tabs .erp-tab { flex: none; position: relative; margin-block-end: .2rem; }
+.tax-section-tabs .erp-tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto .7rem -.2rem; border-block-end: 3px solid currentColor; }
+.tax-tools-disclosure { margin-block: 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface-card); }
+.tax-tools-disclosure > summary { padding: .9rem 1rem; font-weight: 600; cursor: pointer; }
+.tax-tools-disclosure > :not(summary) { margin-inline: 1rem; }
+.tax-tools-disclosure > .erp-panel { margin: 0; border: 0; }
+.tax-tools-disclosure > summary:focus-visible { outline: 3px solid var(--forest); outline-offset: 2px; }
+.tax-annual-value { display: grid; gap: .2rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tax-filed-annual-table { font-size: .82rem; }
+.tax-filed-annual-table small { display: block; color: var(--muted); font-size: .73rem; white-space: normal; }
+.tax-filed-annual-table .tax-annual-net { background: var(--surface-inset); }
+.tax-filed-annual-table tfoot { border-block-start: 2px solid var(--line); background: var(--surface-inset); }
+.tax-filed-annual-table tfoot th, .tax-filed-annual-table tfoot td { padding: .9rem .7rem; }
+
+/* A monthly matrix stays tabular on small screens: only its wrapper scrolls. */
+.tax-filed-panel, #tax-panel-year { min-width: 0; }
+.tax-filed-panel > .table-wrap { max-inline-size: 100%; }
+.tax-filed-annual-table.erp-responsive-table { display: table; min-inline-size: 68rem; width: 100%; }
+.tax-filed-annual-table.erp-responsive-table thead { display: table-header-group; position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
+.tax-filed-annual-table.erp-responsive-table tbody { display: table-row-group; width: auto; }
+.tax-filed-annual-table.erp-responsive-table tfoot { display: table-footer-group; }
+.tax-filed-annual-table.erp-responsive-table tr { display: table-row; width: auto; padding: 0; }
+.tax-filed-annual-table.erp-responsive-table td { display: table-cell; width: auto; padding: .65rem .7rem; border-block-start: 1px solid var(--line); }
+.tax-filed-annual-table.erp-responsive-table td::before { display: none; }
+.tax-filed-annual-table.erp-responsive-table th { white-space: normal; padding: .65rem .7rem; }
+.tax-filed-annual-table.erp-responsive-table td:nth-child(2), .tax-filed-annual-table.erp-responsive-table td:nth-child(3) { font-size: inherit; color: inherit; }
+.tax-filed-annual-table.erp-responsive-table td:first-child, .tax-filed-annual-table.erp-responsive-table th:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface-card); min-inline-size: 5rem; }
+.tax-filed-annual-table.erp-responsive-table tfoot th:first-child { max-inline-size: 7rem; background: var(--surface-inset); }
+
+.tax-matrix-scroll-help { display: none; }
+@media (max-width: 600px) { .tax-matrix-scroll-help { display: block; margin: .7rem 1rem; } }

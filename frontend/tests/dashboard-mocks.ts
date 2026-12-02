@@ -1,3 +1,4 @@
+import { emptyAnnualTaxFixture } from './tax-annual-fixtures'
 import type { Page } from '@playwright/test'
 
 /**
@@ -13,6 +14,7 @@ import type { Page } from '@playwright/test'
  * consulta que agregue el tablero se añade aquí una vez y no en nueve specs.
  */
 export async function mockDashboardEndpoints(page: Page): Promise<void> {
+  await page.route('**/api/v1/tax/annual-summary?**', route => route.fulfill({ json: emptyAnnualTaxFixture(Number(new URL(route.request().url()).searchParams.get('year'))) }))
   await page.route('**/api/v1/receivables/overview', (route) => route.fulfill({
     json: { outstanding: '0.00', overdue: '0.00', openAccountCount: 0, overdueAccountCount: 0 },
   }))

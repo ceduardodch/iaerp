@@ -36,6 +36,7 @@ from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -287,6 +288,7 @@ async def test_receivables_filters_match_visible_rows_in_rest_and_mcp(client, mo
                 assert result.structuredContent["result"] == expected, params
 
 
+@pytest.mark.usefixtures("non_overdue_receivable_day")
 async def test_mcp_record_payment_equivalence_with_rest_same_balance_both_ways(client) -> None:
     """Un cobro por MCP se lee igual por REST, y uno por REST se lee igual por MCP."""
 
@@ -348,6 +350,7 @@ async def test_mcp_record_payment_equivalence_with_rest_same_balance_both_ways(c
             assert item["status"] == "PARTIAL"
 
 
+@pytest.mark.usefixtures("non_overdue_receivable_day")
 async def test_mcp_record_payment_rejects_overapplication_no_movement_created(client) -> None:
     """Un cobro que excede el saldo abierto falla y no crea ningun Movement."""
 

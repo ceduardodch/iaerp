@@ -1,3 +1,4 @@
+import { mockAnnualDocuments } from './annual-mocks'
 import { createHash } from 'node:crypto'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
@@ -221,6 +222,7 @@ async function mockApi(page: Page) {
     }
     return route.fulfill({ json: [draftInvoice, authorizedInvoice, rejectedInvoice] })
   })
+  await mockAnnualDocuments(page, 'invoices', () => [draftInvoice, authorizedInvoice, rejectedInvoice])
   await page.route(`**/api/v1/invoices/${draftInvoice.id}`, (route) =>
     route.fulfill({ json: draftInvoice }),
   )
@@ -585,3 +587,6 @@ test('invoices screens reflow at 320 CSS px and at 200% zoom without horizontal 
   await expect(page.getByRole('heading', { name: 'Nueva factura', level: 1 })).toBeVisible()
   await expectNoHorizontalOverflow(page)
 })
+
+
+test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z')) })

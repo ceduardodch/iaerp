@@ -1,3 +1,4 @@
+import { annualTaxFixture } from './tax-annual-fixtures'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { mockDashboardEndpoints } from './dashboard-mocks'
@@ -146,6 +147,7 @@ async function mockApi(page: Page) {
     route.fulfill({ json: { accessToken: 'test-token' } }),
   )
   await mockDashboardEndpoints(page)
+  await page.route('**/api/v1/tax/annual-summary?**', route => route.fulfill({ json: annualTaxFixture(Number(new URL(route.request().url()).searchParams.get('year'))) }))
   await page.route('**/api/v1/tax/dashboard**', (route) => {
     const hasScenario = new URL(route.request().url()).searchParams.get('income_tax_rate') === '25'
     return route.fulfill({
@@ -292,12 +294,20 @@ async function mockApi(page: Page) {
   await page.route('**/api/v1/tax/annexes/77777777-7777-4777-8777-777777777777/issues', (route) => route.fulfill({ json: [] }))
 }
 
+async function openMonthlyTools(page: Page) {
+  await page.getByRole('tab', { name: 'Declaración mensual', exact: true }).click()
+  await page.locator('.tax-upload-disclosure > summary').click()
+  await page.locator('.tax-ats-disclosure > summary').click()
+}
+
 test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z'))
   await page.addInitScript(() => sessionStorage.clear())
   await mockApi(page)
   await page.goto('/')
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
   await expect(page.getByRole('heading', { name: 'Tributario' })).toBeVisible()
 })
 
@@ -307,24 +317,25 @@ test('muestra los periodos agrupados por año', async ({ page }) => {
   await expect(page.getByRole('button', { name: /Noviembre/ })).toBeVisible()
 })
 
-test('organiza Tributario en una sola página con accesos por sección', async ({ page }) => {
-  const navigation = page.getByRole('navigation', { name: 'Secciones de Tributario' })
-  await expect(navigation.getByRole('link', { name: 'Renta del año' }))
-    .toHaveAttribute('href', '#tax-income-pulse')
-  await expect(navigation.getByRole('link', { name: 'Mes y declaración' }))
-    .toHaveAttribute('href', '#tax-section-month')
-  await expect(navigation.getByRole('link', { name: 'Detalle anual' }))
-    .toHaveAttribute('href', '#tax-section-year')
-  await expect(navigation.getByRole('link', { name: 'Retenciones' }))
-    .toHaveAttribute('href', '#tax-section-retentions')
+test('organiza Tributario en pestañas con un solo panel visible y foco por teclado', async ({ page }) => {
+  const navigation = page.getByRole('tablist', { name: 'Secciones de Tributario' })
+  await expect(navigation.getByRole('tab', { name: 'Declaración mensual' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('#tax-section-month')).toBeVisible()
-  await expect(page.locator('#tax-section-year')).toBeVisible()
+  await expect(page.locator('#tax-section-year')).toBeHidden()
+  await expect(page.locator('#tax-section-retentions')).toBeHidden()
+  await navigation.getByRole('tab', { name: 'Resumen anual' }).click()
+  await expect(page.getByRole('tabpanel', { name: 'Resumen anual' })).toBeVisible()
+  await expect(page.locator('#tax-section-month')).toBeHidden()
+  await navigation.getByRole('tab', { name: 'Resumen anual' }).focus()
+  await page.keyboard.press('End')
+  await expect(navigation.getByRole('tab', { name: 'Retenciones', exact: true })).toBeFocused()
   await expect(page.locator('#tax-section-retentions')).toBeVisible()
-  await navigation.getByRole('link', { name: 'Renta del año' }).focus()
-  await expect(navigation.getByRole('link', { name: 'Renta del año' })).toBeFocused()
 })
 
 test('muestra el avance anual sin presentar una declaración definitiva', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Resumen anual', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Año fiscal', exact: true }).selectOption('2025')
+  await page.locator('.tax-model-disclosure > summary').click()
   const panel = page.locator('#tax-section-year')
   await expect(panel).toContainText('Ventas · meses con IVA presentado')
   await expect(panel).toContainText('$10.000,00')
@@ -339,6 +350,7 @@ test('muestra el avance anual sin presentar una declaración definitiva', async 
 })
 
 test('explica el posible saldo a favor sin afirmar que ya procede una devolución', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Retenciones', exact: true }).click()
   const panel = page.locator('#tax-section-retentions')
   await expect(panel).toContainText('Retenciones de renta registradas en el año')
   await expect(panel).toContainText('$860,25')
@@ -350,6 +362,9 @@ test('explica el posible saldo a favor sin afirmar que ya procede una devolució
 })
 
 test('la vista one-page anual funciona en celular sin fallas de accesibilidad', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Resumen anual', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Año fiscal', exact: true }).selectOption('2025')
+  await page.locator('.tax-model-disclosure > summary').click()
   await page.setViewportSize({ width: 390, height: 844 })
   const panel = page.locator('#tax-section-year')
   await expect(panel).toBeVisible()
@@ -362,7 +377,7 @@ test('la vista one-page anual funciona en celular sin fallas de accesibilidad', 
   expect(await salesCell.evaluate((cell) => getComputedStyle(cell, '::before').content))
     .toContain('Ventas')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  const results = await new AxeBuilder({ page }).include('.tax-onepage-nav').include('#tax-section-year').analyze()
+  const results = await new AxeBuilder({ page }).include('.tax-section-tabs').include('#tax-section-year').analyze()
   expect(results.violations).toEqual([])
 })
 
@@ -375,6 +390,8 @@ test('muestra el error del tablero también dentro de Retenciones', async ({ pag
   await page.reload()
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
+  await page.getByRole('tab', { name: 'Retenciones', exact: true }).click()
   await expect(page.locator('#tax-section-retentions').getByRole('alert')).toBeVisible()
 })
 
@@ -403,6 +420,7 @@ test('exige confirmar el criterio tributario antes de copiar el campo 564', asyn
   await page.reload()
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
 
   let confirmation = ''
   page.on('dialog', async (dialog) => {
@@ -794,6 +812,7 @@ test('recuerda la clasificación del cliente extranjero para generar el ATS', as
   await page.reload()
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
   const choice = page.getByRole('combobox', { name: /Tipo de cliente extranjero/ })
   await expect(choice).toHaveValue('')
   await choice.selectOption('01')
@@ -802,6 +821,7 @@ test('recuerda la clasificación del cliente extranjero para generar el ATS', as
   await page.reload()
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
   await expect(page.getByRole('combobox', { name: /Tipo de cliente extranjero/ })).toHaveValue('01')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
@@ -827,6 +847,7 @@ test('exige acuse de IVA para registrar la declaración externa sin generar ATS'
   await page.reload()
   await page.getByRole('button', { name: 'Continuar' }).click()
   await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
   await expect(page.getByRole('button', { name: 'Generar ATS' })).toBeDisabled()
   const register = page.getByRole('button', { name: 'Registrar IVA presentado fuera de IAERP' })
   await expect(register).toBeDisabled()

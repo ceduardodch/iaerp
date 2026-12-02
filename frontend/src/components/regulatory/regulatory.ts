@@ -59,9 +59,9 @@ export async function listCases(token: string, signal: AbortSignal): Promise<Cas
   }
 }
 
-export function save<T>(token: string, path: string, key: string, payload: FormData | object) {
+export function save<T>(token: string, path: string, key: string, payload: FormData | object, signal?: AbortSignal) {
   return apiRequest<T>(token, path, {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Idempotency-Key': key },
     body: payload instanceof FormData ? payload : JSON.stringify(payload),
   })

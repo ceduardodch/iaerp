@@ -9,3 +9,8 @@ export function replaceRegulatoryLink(caseId: string) {
   else url.searchParams.delete('expediente')
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url)
 }
+
+export function regulatoryCaseHref(caseId: string): string {
+  const query = new URLSearchParams({ expediente: caseId })
+  return '?' + query.toString()
+}

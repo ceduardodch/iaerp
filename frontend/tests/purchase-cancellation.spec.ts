@@ -1,3 +1,4 @@
+import { mockAnnualDocuments } from './annual-mocks'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { navigateToSection } from './navigation'
@@ -35,7 +36,11 @@ async function setup(page: Page, { protectedMessage = '', canWrite = true, linke
     ...payable, fiscalDocumentId: fiscalLinked ? documentId : null, status: cancelled ? 'VOIDED' : 'OPEN', paymentStatus: 'OPEN',
     openAmount: cancelled ? '0.00' : '115.00',
   }] : [] }))
-  await page.route('**/api/v1/tax/purchases', (route) => route.fulfill({ json: [{
+  await mockAnnualDocuments(page, 'payables', () => linked ? [{
+    ...payable, fiscalDocumentId: fiscalLinked ? documentId : null, status: cancelled ? 'VOIDED' : 'OPEN', paymentStatus: 'OPEN',
+    openAmount: cancelled ? '0.00' : '115.00',
+  }] : [])
+  await page.route(/\/api\/v1\/tax\/purchases(?:\?.*)?$/, (route) => route.fulfill({ json: [{
     ...purchase, docType, lifecycleStatus: cancelled ? 'CANCELLED' : 'ACTIVE', cancellation,
   }] }))
   await page.route('**/api/v1/tax/evidence', async (route) => {
@@ -101,7 +106,7 @@ test('registra anulación respaldada, conserva historial y excluye de pendientes
   await expect(page.getByRole('link', { name: 'Ver respaldo de la anulación' })).toHaveAttribute('href', 'https://example.invalid/synthetic-evidence.pdf')
   await page.getByRole('combobox', { name: 'Estado', exact: true }).selectOption('VOIDED')
   await expect(row).toBeVisible()
-  await expect(page.getByRole('columnheader').filter({ hasText: '0,00 vigentes' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Total vigente de 2026' })).toContainText('USD 0,00')
   await page.getByRole('tab', { name: /Pendientes SRI/ }).click()
   await expect(page.getByRole('heading', { name: 'Todo revisado' })).toBeVisible()
   await page.getByRole('tab', { name: 'Clasificar', exact: true }).click()
@@ -270,3 +275,6 @@ test('oculta Anular sin ambos permisos, sin factura SRI o para una nota de créd
     await expect(row.getByRole('button', { name: /^Anular compra/ })).toHaveCount(0)
   }
 })
+
+
+test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z')) })

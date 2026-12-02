@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
@@ -13,37 +13,103 @@ type EditorProps = {
   tenantId: string
   detail: CaseDetail
   onSave: () => void
+  onRefresh?: () => Promise<void>
   onCancel: () => void
 }
 
-function Attach({ token, tenantId, detail, onSave, onCancel }: EditorProps) {
-  const [key] = useState(() => idempotencyKey('regulatory-document'))
+type UploadItem = {
+  id: string; key: string; file: File; role: keyof typeof documentRoles;
+  state: 'WAITING' | 'UPLOADING' | 'SAVED' | 'FAILED'; error?: string
+}
+
+function Attach({ token, tenantId, detail, onSave, onRefresh, onCancel }: EditorProps) {
+  const existingKey = useRef<{ evidenceId: string; role: string; key: string } | null>(null)
   const [existing, setExisting] = useState(false)
+  const [files, setFiles] = useState<UploadItem[]>([])
+  const [uploading, setUploading] = useState(false)
+  const [selectionError, setSelectionError] = useState('')
+  const active = useRef(true)
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => {
+    active.current = true; controller.current = new AbortController()
+    return () => { active.current = false; controller.current?.abort() }
+  }, [])
+  const [announcement, setAnnouncement] = useState('')
   const evidence = useQuery({
-    queryKey: ['regulatory', tenantId, 'existing-evidence', detail.taxPeriodId ?? null],
-    enabled: existing,
+    queryKey: ['regulatory', tenantId, 'existing-evidence', detail.taxPeriodId ?? null], enabled: existing,
     queryFn: ({ signal }) => apiRequest<TaxEvidence[]>(token, '/tax/evidence' +
       (detail.taxPeriodId ? '?tax_period_id=' + detail.taxPeriodId : ''), { signal }),
   })
   const mutation = useMutation({
-    mutationFn: (form: FormData) => save(token, casePath + '/' + detail.id + '/documents', key, form),
-    onSuccess: onSave,
+    mutationFn: (form: FormData) => {
+      const evidenceId = String(form.get('evidenceId')); const role = String(form.get('role'))
+      if (existingKey.current?.evidenceId !== evidenceId || existingKey.current.role !== role) existingKey.current = { evidenceId, role, key: idempotencyKey('regulatory-document') }
+      return save(token, casePath + '/' + detail.id + '/documents', existingKey.current.key, form)
+    }, onSuccess: onSave,
   })
-  return <ErpFormPanel eyebrow={detail.obligation} title="Adjuntar documento" pending={mutation.isPending}
+  const savedCount = files.filter(item => item.state === 'SAVED').length
+  async function uploadFiles() {
+    if (uploading) return
+    setUploading(true)
+    const queue = files.filter(item => item.state !== 'SAVED')
+    let succeeded = 0
+    for (const item of queue) {
+      if (!active.current) return
+      setFiles(current => current.map(row => row.id === item.id ? { ...row, state: 'UPLOADING', error: undefined } : row))
+      const form = new FormData(); form.set('role', item.role); form.set('file', item.file)
+      try {
+        await save(token, casePath + '/' + detail.id + '/documents', item.key, form, controller.current?.signal)
+        if (!active.current) return
+        succeeded += 1
+        setFiles(current => current.map(row => row.id === item.id ? { ...row, state: 'SAVED' } : row))
+      } catch (error) {
+        if (!active.current) return
+        setFiles(current => current.map(row => row.id === item.id ? { ...row, state: 'FAILED', error: error instanceof Error ? error.message : 'No se pudo guardar el archivo.' } : row))
+      }
+    }
+    setUploading(false)
+    setAnnouncement(`${succeeded} ${succeeded === 1 ? 'archivo guardado' : 'archivos guardados'} en este intento. Los archivos ya guardados no se vuelven a enviar.`)
+    if (succeeded) await onRefresh?.()
+  }
+  return <ErpFormPanel eyebrow={detail.obligation} title="Adjuntar documento" pending={uploading || mutation.isPending}
     error={mutation.error?.message} onCancel={onCancel}
-    onSubmit={e => { e.preventDefault(); mutation.mutate(new FormData(e.currentTarget)) }}>
-    <label>Tipo de documento<select name="role">
-      {Object.entries(documentRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    submitLabel={existing ? 'Guardar' : files.some(item => item.state === 'FAILED') ? 'Reintentar pendientes' : 'Guardar archivos'}
+    submitDisabled={!existing && (!files.length || savedCount === files.length)}
+    onSubmit={event => { event.preventDefault(); if (existing) mutation.mutate(new FormData(event.currentTarget)); else void uploadFiles() }}>
+    <label>Origen<select disabled={uploading || savedCount > 0} value={existing ? 'existing' : 'file'} onChange={event => { setExisting(event.target.value === 'existing'); mutation.reset() }}>
+      <option value="file">Archivos PDF</option><option value="existing">Evidencia de Tributario</option>
     </select></label>
-    <label>Origen<select value={existing ? 'existing' : 'file'} onChange={e => setExisting(e.target.value === 'existing')}>
-      <option value="file">Archivo PDF</option><option value="existing">Evidencia de Tributario</option>
-    </select></label>
-    {existing ? <label>Evidencia de Tributario<select name="evidenceId" required defaultValue="">
+    {existing ? <>
+      <label>Tipo de documento<select name="role">{Object.entries(documentRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label>Evidencia de Tributario<select name="evidenceId" required defaultValue="">
         <option value="">{evidence.isPending ? 'Cargando documentos…' : 'Elegir PDF'}</option>
-        {(evidence.data ?? []).filter(doc => doc.fileType === 'PDF').map(doc =>
-          <option key={doc.id} value={doc.id}>{doc.filename} · {doc.sha256.slice(0, 8)}</option>)}
+        {(evidence.data ?? []).filter(doc => doc.fileType === 'PDF').map(doc => <option key={doc.id} value={doc.id}>{doc.filename} · {doc.sha256.slice(0, 8)}</option>)}
       </select></label>
-      : <label>Archivo PDF<input name="file" type="file" accept=".pdf,application/pdf" required /></label>}
+    </> : <>
+      <label>Archivos PDF<input name="files" type="file" accept=".pdf,application/pdf" multiple required={!files.length} disabled={uploading || savedCount > 0}
+        onChange={event => {
+          const chosen = Array.from(event.target.files ?? [])
+          const invalid = chosen.length > 20 ? 'Selecciona hasta 20 PDF por carga.' : chosen.some(file => file.size > 10 * 1024 * 1024) ? 'Cada PDF debe pesar hasta 10 MB.' : chosen.reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024 ? 'La carga completa debe pesar hasta 50 MB.' : ''
+          setSelectionError(invalid); setAnnouncement('')
+          setFiles(invalid ? [] : chosen.map(file => ({ id: crypto.randomUUID(), key: idempotencyKey('regulatory-document'), file, role: 'DECLARATION', state: 'WAITING' })))
+          if (invalid) event.currentTarget.value = ''
+        }} /></label>
+      <p className="fine-print">Hasta 20 PDF, 10 MB por archivo y 50 MB por carga. Elige el tipo de cada archivo antes de guardar. Los archivos guardados se conservan al salir.</p>
+      {selectionError && <p className="form-error" role="alert">{selectionError}</p>}
+      {files.length > 0 && <><progress max={files.length} value={savedCount} aria-label="Archivos guardados" /><p>{savedCount} de {files.length} archivos guardados</p></>}
+      <ul className="regulatory-upload-list">{files.map(item => <li key={item.id}>
+        <strong>{item.file.name}</strong>
+        <label htmlFor={`upload-role-${item.id}`}>Tipo de documento para {item.file.name}</label><select id={`upload-role-${item.id}`} disabled={uploading || item.state !== 'WAITING'} value={item.role}
+          onChange={event => setFiles(current => current.map(row => row.id === item.id ? { ...row, role: event.target.value as UploadItem['role'] } : row))}>
+          {Object.entries(documentRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        {item.state === 'UPLOADING' && <progress aria-label={'Cargando ' + item.file.name} />}
+        <span>{item.state === 'SAVED' ? 'Guardado' : item.state === 'FAILED' ? 'No guardado' : item.state === 'UPLOADING' ? 'Guardando…' : 'Pendiente'}</span>
+        {item.error && <p className="form-error" role="alert">{item.error}</p>}
+      </li>)}</ul>
+      {savedCount > 0 && !uploading && <ErpButton onClick={onSave}>Volver a documentos</ErpButton>}
+    </>}
+    <p role="status">{announcement}</p>
     {existing && evidence.error && <p role="alert">{evidence.error.message}</p>}
   </ErpFormPanel>
 }
@@ -118,7 +184,7 @@ export function CaseContents({ token, context, detail, names, rename, onSaved }:
   const canConfirm = canWrite && context.roles.some(role => ['owner', 'admin', 'accountant'].includes(role))
   const filings = [...detail.filings].sort((a,b) => b.version - a.version)
   const missing = (['DECLARATION', 'RECEIPT'] as const).filter(role => !detail.documents.some(d => d.role === role && d.identityStatus === 'MATCHED'))
-  const editorProps = { token, tenantId: context.tenantId, detail, onCancel: () => setEditor(null), onSave: async () => { await onSaved(); setEditor(null) } }
+  const editorProps = { onRefresh: onSaved, token, tenantId: context.tenantId, detail, onCancel: () => setEditor(null), onSave: async () => { await onSaved(); setEditor(null) } }
   if (editor === 'document') return <Attach {...editorProps} />
   if (editor === 'filing') return <RegisterFiling {...editorProps} active={filings[0]} names={names} />
   return <>

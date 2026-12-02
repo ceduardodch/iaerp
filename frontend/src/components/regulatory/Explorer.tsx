@@ -1,8 +1,9 @@
 import type { KeyboardEvent } from 'react'
-import { ChevronRight, Folder, FolderOpen, Home } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, Home, Trash2 } from 'lucide-react'
 
 import { ErpButton, ErpDataTable, ErpEmptyState, ErpPanel, ErpStatusBadge, ErpToolbar } from '../erp'
 import { authorityLabels, folderPath, type CaseEntry, type DisplayNames } from './regulatory'
+import type { DeleteItem } from './DeleteFolder'
 import { RenameButton, type StartRename } from './Rename'
 
 function renameShortcut(event: KeyboardEvent, start?: () => void) {
@@ -29,10 +30,10 @@ export function FolderTrail({ company, path, names, navigate, current }: {
 type Props = {
   rows: CaseEntry[]; names: DisplayNames; path: string[]; navigate: (value: string[]) => void
   search: string; setSearch: (value: string) => void; status: string; setStatus: (value: string) => void
-  open: (id: string) => void; rename?: StartRename
+  open: (id: string) => void; rename?: StartRename; remove?: (item: DeleteItem) => void
 }
 
-export function Explorer({ rows, names, path, navigate, open, rename, search, setSearch, status, setStatus }: Props) {
+export function Explorer({ rows, names, path, navigate, open, rename, remove, search, setSearch, status, setStatus }: Props) {
   const term = search.trim().toLocaleLowerCase('es')
   const filtered = Boolean(term || status)
   const folders = new Map<string, number>()
@@ -72,6 +73,7 @@ export function Explorer({ rows, names, path, navigate, open, rename, search, se
             <span className="regulatory-tile-count">{count} {count === 1 ? 'expediente' : 'expedientes'}</span>
           </button>
           {change && <RenameButton name={name} onClick={change} />}
+          {remove && child.length > 1 && <ErpButton variant="icon" className="regulatory-delete-button" aria-label={'Borrar carpeta ' + name} onClick={() => remove({ target: { kind: 'folder', path: child }, name, count, pathLabel: child.map((_, i) => names.folder(child.slice(0, i + 1))).join(' / '), parentPath: path })}><Trash2 size={16} aria-hidden="true" /></ErpButton>}
         </li>
       })}</ul>
     </ErpPanel>}
@@ -84,6 +86,7 @@ export function Explorer({ rows, names, path, navigate, open, rename, search, se
           { header: 'Organismo', cell: row => [authorityLabels[row.authority], row.jurisdiction].filter(Boolean).join(' · ') },
           { header: 'Período', cell: row => row.periodLabel + ' · ' + row.year },
           { header: 'Estado', cell: row => <ErpStatusBadge tone={row.status === 'FILED' ? 'success' : 'warning'}>{row.status === 'FILED' ? 'Presentado' : 'Pendiente'}</ErpStatusBadge> },
+          ...(remove ? [{ header: 'Borrar', cell: (row: CaseEntry) => <ErpButton variant="icon" aria-label={'Borrar expediente ' + names.case(row)} onClick={() => remove({ target: { kind: 'case', id: row.id }, name: names.case(row), count: 1, pathLabel: [...folderPath(row).map((_, i) => names.folder(folderPath(row).slice(0, i + 1))), names.case(row)].join(' / '), parentPath: folderPath(row) })}><Trash2 size={16} aria-hidden="true" /></ErpButton> }] : []),
           ...(rename ? [{ header: 'Acciones', cell: (row: CaseEntry) => <RenameButton name={names.case(row)}
             onClick={() => rename({ target: { kind: 'case', id: row.id }, current: names.case(row) })} /> }] : []),
         ]}

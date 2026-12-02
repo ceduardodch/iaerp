@@ -116,6 +116,49 @@ sustituto de una consulta real fallida.
   Abre el modal de confirmacion existente; nunca aplica el cambio al pulsarlo.
 - La seleccion masiva, cuando exista, reemplaza temporalmente la toolbar.
 
+### Tributario y Expedientes
+
+Tributario abre «Resumen anual» y conserva «Declaración mensual» y «Retenciones»
+como pestañas `ErpTabs`. Los accesos explícitos desde el tablero mantienen su
+destino. El año inicia con el calendario de `America/Guayaquil`; cambiarlo
+renueva las consultas de la empresa activa sin conservar respuestas de otro año.
+El resumen presentado del 104 precede al escenario documental de IAERP, que
+queda en un desplegable. Herramientas secundarias del mes también se pliegan.
+
+La matriz enero-diciembre usa `ErpDataTable`. Su prop opcional `footerCells`
+crea un `tfoot` y conserva las etiquetas de columna en móvil. La última columna
+expone ventas menos compras; las retenciones se muestran aparte. Cada cifra
+identifica su fuente, diferencia y cobertura; ausencia de dato y cero son
+estados distintos. Un enlace lleva al expediente de cada presentación.
+
+Expedientes usa `ErpModal` para confirmar el borrado de una carpeta o expediente
+vacío, con nombre, ruta, cantidad afectada y foco inicial en «Cancelar». El
+servidor rechaza el conjunto si tiene documentos o presentaciones. Las raíces
+de organismos no ofrecen borrado. La carga de varios PDF muestra estado por
+archivo, conserva éxitos y permite reintentar sólo los pendientes, con su misma
+clave de idempotencia.
+
+### Listados anuales de Facturas y Compras
+
+- Al entrar, el selector usa el año actual de `America/Guayaquil`. Permite
+  consultar otro año sin depender de las fechas de los documentos cargados.
+- El importe del año se muestra en `meta` de `ErpPageHeader`, arriba a la
+  derecha. Las acciones de crear conservan su posición estándar.
+- El resumen y los meses proceden del servidor sobre todos los documentos
+  que coinciden con el año y los filtros; no se suman sólo las filas cargadas.
+  Las monedas se muestran por separado y un error nunca se presenta como cero.
+- Los meses se ordenan del más reciente al más antiguo en acordeones nativos
+  `details`/`summary`. El primer mes abre al entrar; los demás se pueden abrir
+  por teclado. Cada mes conserva encabezados de tabla, acciones y paginación.
+- Facturas llama al importe **Total de documentos**: mantiene el contenido del
+  listado, incluidas las notas de crédito con su importe documental positivo
+  y los estados no archivados. No representa ventas netas ni una liquidación
+  fiscal. Compras llama al importe **Total vigente** y excluye las anuladas,
+  aunque esas filas puedan consultarse con su filtro de estado.
+- Cambiar de año o filtros descarta selecciones y páginas anteriores. La
+  conciliación bancaria conserva sus candidatos de otros años; la etiqueta
+  anual identifica compras registradas, no el saldo del banco.
+
 ### Ficha
 
 - Breadcrumb/contexto sobre el titulo.

@@ -6,7 +6,7 @@
 > "SKIPPED" mientras otra sesión lo completaba, y tests borrados/debilitados
 > para forzar el CI en verde. Este doc evita que se repita.
 
-**Última actualización:** 2026-11-18 (America/Guayaquil)
+**Última actualización:** 2026-12-02 (America/Guayaquil)
 
 > **Estado actual (2026-07-23):** plan UI/UX (Sprints 1-9) **completo**; además
 > cliente **SRI real** (`SoapSRIClient`) e integración **Gmail** listos en código.
@@ -41,6 +41,7 @@
 
 | Sesión / IA | Estado | Área / archivos | Desde |
 | --- | --- | --- | --- |
+| Codex (listados anuales, Tributario y Expedientes) | En validación local | Copia aislada `iaerp__annual_lists_20261202` desde `86c1e24`. Backend: consultas por año/totales completos y matriz de presentaciones 104; frontend: acordeones, selector anual, resumen superior y Tributario en pestañas; responsable principal: borrado de contenedores vacíos con idempotencia y auditoría; frontend: adjuntos múltiples con éxitos parciales. QA fiscal/plataforma independiente revisa permisos, fechas, fuentes y concurrencia. Copia principal con trabajo ajeno intacta. Publicación por el flujo ya autorizado de push, PR, merge y Coolify, después de pruebas y revisiones. | 2026-12-02 |
 | Codex (Microsoft 365) | Publicado y conectado | PR #120, `d461522`; revisiones independientes y CI de candidato verdes: 1.188 backend (30 omitidas), frontend/acceso y 84 regresiones finales. Consentimiento administrativo autorizado por Carlos y concedido para cuatro permisos delegados. El usuario corrigió el Value en Production; verificación de sólo lectura sin exponer secretos. Intento 4 de publicación cortado con código 255 durante arranque, web temporalmente 502; recuperación por el mismo job CI/Coolify, intento 5 correcto (`vz5dai4eishkl1t7d5kyl96b`). Salud, esquema, API y web públicos correctos. OAuth real conectó el buzón migrado; Microsoft activo, Google desconectado para usuario/empresa. Lectura: 111 conversaciones, 0 actividades nuevas. El 2 de diciembre el usuario autorizó la prueba y después confirmó recepción. Evidencia de entrega: confirmación del usuario; consulta independiente de Outlook sin coincidencia identificada. El agente no disparó otro envío ni emisión fiscal. Guía aclara Value frente a Secret ID y Production frente a Preview. Copia principal intacta. | 2026-12-01 |
 | Codex (MCP de Tributario) | Validación de entrega | Resumen mensual de solo lectura, control de empresa y permiso fiscal delegado. | 2026-11-27 |
 | Codex (Compras y servicios digitales del exterior) | Validado localmente | Compras, vencimiento manual, Tributario y prueba del período de pago. Pendientes la publicación y la revisión del registro en producción. | 2026-11-27 |

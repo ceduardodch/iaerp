@@ -49,3 +49,13 @@
   .regulatory-open-folder { min-height: 8.4rem; padding: .8rem; }
   .regulatory-rename-button.erp-button { min-width: 44px; min-height: 44px; }
 }
+
+.regulatory-folder-tile > .regulatory-delete-button { position: absolute; right: .3rem; bottom: .3rem; min-width: 40px; min-height: 40px; padding: .4rem; }
+.regulatory-folder-tile:has(.regulatory-delete-button) .regulatory-open-folder { padding-inline-end: 2.8rem; }
+.regulatory-delete-confirm { display: flex !important; align-items: start; gap: .6rem; }
+.regulatory-delete-confirm input { width: 1.2rem; height: 1.2rem; flex: none; }
+.regulatory-upload-list { display: grid; gap: .8rem; padding: 0; list-style: none; }
+.regulatory-upload-list li { display: grid; gap: .5rem; padding: .9rem; border: 1px solid var(--line); border-radius: .5rem; min-width: 0; }
+.regulatory-upload-list strong { overflow-wrap: anywhere; }
+.regulatory-upload-list progress { max-width: 100%; accent-color: var(--forest); }
+@media (pointer: coarse) { .regulatory-folder-tile > .regulatory-delete-button { min-width: 44px; min-height: 44px; } }
