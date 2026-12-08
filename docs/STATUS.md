@@ -7,25 +7,13 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Historial general de errores y cargas XML, 8 de diciembre, relevo preparado.**
-  El usuario autorizó ampliar el registro a API, interfaz y procesos de fondo,
-  con panel Administración → Errores y descarga por empresa (`operations:read`).
-  El exportador desde el chat consulta logs seguros por el acceso del operador;
-  se verificó una descarga real privada sin logs crudos. La cuenta SRI conserva
-  sus permisos. El reproceso bancario previo quedó verificado por API, auditoría
-  e idempotencia con separación de impuestos.
-  [PR 128](https://github.com/ceduardodch/iaerp/pull/128), release → main.
-  Pasaron 34 pruebas nuevas PostgreSQL, cuatro regresiones adicionales aisladas,
-  92 de interfaz, once del exportador, migraciones, Ruff, mypy y contratos.
-  Seguridad y QA dieron GO independiente para la aplicación y el exportador.
-  El usuario asignó la integración y publicación al otro chat. Este chat deja
-  el commit local alineado con `release`, con migración única y sin push.
-  Sobre la base alineada pasaron 122 dirigidas backend, 28 de interfaz, once
-  del exportador y el validador completo de migraciones, con un solo head.
-  CI y comprobación productiva quedan para el chat que publica.
-  [Relevo](validation/system-errors-handoff-20261208.md).
-  No cambia la sesión del importador diario. Copia principal intacta.
-  [Evidencia](validation/xml-load-errors-20261208.md).
+- **Historial de errores y recuperación XML publicados el 8 de diciembre.**
+  Los PR #128 y #129 llegaron a producción mediante CI y Coolify. La versión
+  de aplicación es `9044bc4`, con migración `98b5fd612ea3`. Se verificaron
+  consulta, filtros, descarga JSON, correlación y aislamiento entre empresas.
+  La comprobación del exportador SSH desde esta sesión terminó con código 255.
+  Queda por comprobar en DATA-CLIP el estado final de tres retenciones.
+  [Evidencia de publicación](validation/system-errors-handoff-20261208.md).
 
 - **Extracto bancario y retenciones históricas, 8 de diciembre, publicado y verificado.**
   Corregida la identidad entre el número completo del comprobante manual y su
