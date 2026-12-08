@@ -66,6 +66,22 @@ que hoy estan fuera del alcance del producto.
 
 ## Consecuencias
 
+### Retenciones históricas en la conciliación bancaria (2026-12-08)
+
+Un cobro manual puede citar una retención por su número completo de comprobante,
+mientras el puente fiscal busca su autorización. Antes de aplicar una retención
+custodiada se debe reconciliar esa identidad documental. La coincidencia exige
+XML autorizado con hash válido, misma empresa, emisor, receptor y factura, número
+completo inequívoco y conjunto íntegro de tipos e importes. Un importe igual no
+prueba identidad. Códigos contradictorios, referencias ambiguas, reversos o
+coincidencias parciales requieren revisión.
+
+El reconocimiento conserva los movimientos y sus referencias originales, deja
+auditoría del vínculo con el XML y evita una segunda aplicación. La vista previa
+revierte sus cambios y la confirmación valida de nuevo bajo los bloqueos del caso
+de uso. Sustituir un cobro manual por evidencia bancaria nunca permite aumentar
+la tolerancia monetaria ni omitir la validación del saldo.
+
 ### Resumen anual de presentaciones 104 (2026-12-02)
 
 El resumen anual usa la presentación confirmada vigente de cada expediente SRI
