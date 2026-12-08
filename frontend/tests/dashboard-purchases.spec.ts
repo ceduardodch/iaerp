@@ -1103,3 +1103,36 @@ test('la compra ya pagada conserva el vencimiento y permite rectificarlo en Hist
 
 
 test.beforeEach(async ({ page }) => { await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z')) })
+
+test('Por proveedor ordena el neto de todas las páginas y respeta los filtros de Compras', async ({ page }) => {
+  const order = {
+    id: '0', issueDate: '2026-04-15', description: 'Suscripción', supplierId: 'contact-a',
+    supplierName: 'Servicios Alfa', total: '1.01', netPurchaseAmount: '1.01', status: 'SETTLED',
+    openAmount: '0.00', currency: 'USD', internalClassification: 'REAL', taxClassification: 'NON_DEDUCTIBLE',
+  }
+  const rows = [
+    ...Array.from({ length: 100 }, (_, i) => ({ ...order, id: String(i + 1) })),
+    { ...order, id: '101', fiscalDocumentId: purchases[0].id, total: '100.00', netPurchaseAmount: '80.00' },
+    { ...order, id: '102', supplierId: 'contact-b', supplierName: 'Servicios Beta', total: '180.00', netPurchaseAmount: '180.00', status: 'OPEN' },
+    { ...order, id: '103', description: 'Factura anulada', total: '700.00', netPurchaseAmount: '0.00', status: 'VOIDED' },
+    { ...order, id: '104', issueDate: '2025-01-01', total: '9999.00', netPurchaseAmount: '9999.00' },
+  ]
+  await page.route('**/api/v1/tax/purchases?year=*', (route) => route.fulfill({ json: [purchases[0]] }))
+  const requests = await mockAnnualDocuments(page, 'payables', () => rows)
+  await navigateToSection(page, 'Compras')
+  await page.getByRole('tab', { name: 'Por proveedor' }).click()
+  const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Compras por proveedor' }) }).last()
+  const groups = panel.locator('summary')
+  await expect(groups).toHaveCount(2)
+  await expect(groups.nth(0)).toContainText('Servicios Alfa')
+  await expect(groups.nth(0)).toContainText('USD 181,00')
+  await expect(groups.nth(1)).toContainText('USD 180,00')
+  expect(requests.some((r) => r.cursor === '100')).toBe(true)
+  await groups.nth(0).click()
+  await expect(panel.getByRole('row', { name: /Factura anulada/ })).toContainText('USD 0,00')
+  await page.getByLabel('Estado', { exact: true }).selectOption('OPEN')
+  await expect(groups).toHaveCount(1)
+  await expect(groups.first()).toContainText('Servicios Beta')
+  await page.getByLabel('Buscar compra').fill('inexistente')
+  await expect(page.getByRole('heading', { name: 'Sin compras para estos filtros' })).toBeVisible()
+})

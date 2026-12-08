@@ -260,6 +260,7 @@ class HistoricalTaxExceptionApprove(APIModel):
 
 
 class FiscalDocumentRead(APIModel):
+    cancelled_at: datetime | None = None
     is_issued_purchase: bool = False
     id: uuid.UUID
     direction: str

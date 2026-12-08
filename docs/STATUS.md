@@ -7,6 +7,12 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **Compras por proveedor.** En Compras se resume el total vigente con impuestos
+  del año y los filtros seleccionados, descontando las notas de crédito aplicadas
+  y excluyendo el importe de las anuladas. La lista se ordena de mayor a menor
+  y cada proveedor despliega las compras de respaldo. En Tributario, Compras
+  recibidas ofrece el mismo orden sobre los documentos del período fiscal.
+
 - **Historial de errores y recuperación XML publicados el 8 de diciembre.**
   Los PR #128 y #129 llegaron a producción mediante CI y Coolify. La versión
   de aplicación es `9044bc4`, con migración `98b5fd612ea3`. Se verificaron

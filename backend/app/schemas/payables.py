@@ -228,6 +228,8 @@ class PayableRead(APIModel):
     issue_date: date
     due_date: date | None
     total: Decimal
+    # Older cached mutation responses do not include a calculated net amount.
+    net_purchase_amount: Decimal | None = None
     open_amount: Decimal
     currency: Literal["USD"] = "USD"
     status: PayableStatus
