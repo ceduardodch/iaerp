@@ -30,6 +30,7 @@ from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument, FiscalDocumentTax, FiscalRetention, TaxEvidence
 from app.services import storage
 from app.services.tax import periods as periods_service
+from app.services.tax.identification import document_direction
 from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
 from app.services.tax.txt_import import ParsedTxtRow, parse_received_txt
 
@@ -206,11 +207,6 @@ async def _sync_related_notes(
             await payables.sync_fiscal_document(session, context, document=note)
 
 
-def _direction_for(document_identification: str, tenant_ruc: str) -> str:
-    """EMITIDO si el emisor es la propia entidad; RECIBIDO en caso contrario."""
-    return "EMITIDO" if document_identification == tenant_ruc else "RECIBIDO"
-
-
 def extract_xml_members(data: bytes) -> list[tuple[str, bytes]]:
     """XML contenidos en un ZIP, ignorando metadatos de macOS y carpetas."""
     try:
@@ -219,14 +215,39 @@ def extract_xml_members(data: bytes) -> list[tuple[str, bytes]]:
         raise HTTPException(status_code=422, detail="Invalid ZIP file") from exc
 
     members: list[tuple[str, bytes]] = []
-    for name in archive.namelist():
+    expanded_size = 0
+    for entry in archive.infolist():
+        name = entry.filename
         base = name.rsplit("/", 1)[-1]
         if name.endswith("/") or not base.lower().endswith(".xml"):
             continue
         if name.startswith(_IGNORED_ZIP_PREFIXES) or base.startswith("."):
             continue
-        members.append((name, archive.read(name)))
+        expanded_size += entry.file_size
+        if expanded_size > 25 * 1024 * 1024:
+            raise HTTPException(422, "Los XML descomprimidos superan 25 MB.")
+        members.append((name, archive.read(entry)))
     return members
+
+
+def validate_evidence_owner(file_type: str, data: bytes, tenant_ruc: str) -> None:
+    """Comprueba documentos SRI identificables incluso en la ruta de custodia sin ingesta."""
+    if file_type == "TXT":
+        header = data.partition(b"\n")[0]
+        if b"CLAVE_ACCESO" in header:
+            parse_received_txt(data, tenant_ruc=tenant_ruc)
+        return
+    if file_type == "ZIP":
+        for _, member in extract_xml_members(data):
+            validate_evidence_owner("XML", member, tenant_ruc)
+        return
+    try:
+        parsed = parse_authorized_document(data)
+    except HTTPException:
+        # Custodia también admite XML de respaldo sin comprobante autorizado.
+        # La ingesta fiscal exige un comprobante válido y vuelve a validar sus partes.
+        return
+    document_direction(parsed.issuer_identification, parsed.receiver_identification, tenant_ruc)
 
 
 async def upsert_parsed_document(
@@ -239,6 +260,9 @@ async def upsert_parsed_document(
     sales_document_id: uuid.UUID | None = None,
 ) -> tuple[FiscalDocument, bool]:
     """Crea o actualiza el comprobante y su detalle. Devuelve ``(doc, creado)``."""
+    direction = document_direction(
+        parsed.issuer_identification, parsed.receiver_identification, tenant_ruc
+    )
     period = await periods_service.get_or_create_period(
         session,
         context,
@@ -273,9 +297,9 @@ async def upsert_parsed_document(
         access_key=parsed.access_key,
     )
 
-    counterparty_is_issuer = _direction_for(parsed.issuer_identification, tenant_ruc) == "RECIBIDO"
+    counterparty_is_issuer = direction == "RECIBIDO"
     document.tax_period_id = period.id
-    document.direction = _direction_for(parsed.issuer_identification, tenant_ruc)
+    document.direction = direction
     document.doc_type = parsed.doc_type
     document.authorization_number = parsed.authorization_number
     document.authorized_at = parsed.authorized_at
@@ -376,6 +400,9 @@ async def _upsert_txt_row(
     Si el comprobante ya existe con detalle del XML, la fila del TXT se omite:
     el XML es mas confiable y no debe degradarse a preliminar.
     """
+    direction = document_direction(
+        row.issuer_identification, row.receiver_identification, tenant_ruc
+    )
     existing = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
@@ -398,9 +425,9 @@ async def _upsert_txt_row(
         tenant_id=context.tenant_id,
         access_key=row.access_key,
     )
-    counterparty_is_issuer = _direction_for(row.issuer_identification, tenant_ruc) == "RECIBIDO"
+    counterparty_is_issuer = direction == "RECIBIDO"
     document.tax_period_id = period.id
-    document.direction = _direction_for(row.issuer_identification, tenant_ruc)
+    document.direction = direction
     document.doc_type = row.doc_type
     document.authorization_number = row.access_key
     document.issue_date = row.issue_date
@@ -490,7 +517,7 @@ async def ingest_evidence(
             result.updated += 1
 
     if evidence.file_type == "TXT":
-        for row in parse_received_txt(data):
+        for row in parse_received_txt(data, tenant_ruc=tenant_ruc):
             created, skipped = await _upsert_txt_row(
                 session,
                 context,

@@ -18,6 +18,7 @@ from app.models.platform import OutboxEvent, Tenant
 from app.models.tax import FiscalDocument, TaxPeriod, TaxXmlRecoveryItem, TaxXmlRecoveryJob
 from app.services import purchase_tax_rules
 from app.services.tax import evidence, ingest, periods
+from app.services.tax.document_scope import RECEIVER_MISMATCH
 from app.services.tax.identification import receiver_matches_tenant
 from app.services.tax.sri_xml import parse_authorized_document
 from app.services.tax.xml_recovery import RECOVERY_REQUESTED_EVENT
@@ -275,10 +276,6 @@ async def run_recovery_job(
                     _apply_item_status(job, item=item, status="UNAVAILABLE")
                     continue
                 _reject_unless(
-                    receiver_matches_tenant(parsed.receiver_identification, tenant.ruc),
-                    "SRI response receiver does not match tenant",
-                )
-                _reject_unless(
                     parsed.authorization_number == access_key,
                     "SRI authorization number does not match access key",
                 )
@@ -300,6 +297,35 @@ async def run_recovery_job(
                     == (period.year, period.month),
                     "SRI response belongs to a different tax period",
                 )
+                _reject_unless(
+                    current.access_key == access_key
+                    and current.tax_period_id == period.id
+                    and current.direction == "RECIBIDO",
+                    "Queued fiscal document changed during recovery",
+                )
+                if not current.is_preliminary:
+                    _apply_item_status(job, item=item, status="RECOVERED")
+                    continue
+                receiver = parsed.receiver_identification
+                if not receiver_matches_tenant(receiver, tenant.ruc):
+                    # An absent or anonymous identifier is insufficient to exclude a record.
+                    if (
+                        receiver
+                        and receiver.isascii()
+                        and receiver.isdigit()
+                        and len(receiver) in (10, 13)
+                        and receiver != "9999999999999"
+                        and parsed.issuer_identification != tenant.ruc
+                        and item.status == "PENDING"
+                    ):
+                        item.failure_reason = RECEIVER_MISMATCH
+                    _apply_item_status(job, item=item, status="FAILED")
+                    if item.failure_reason == RECEIVER_MISMATCH:
+                        await session.flush()
+                        await periods.refresh_period_statuses(
+                            session, _context(job), period_id=job.tax_period_id
+                        )
+                    continue
                 context = _context(job)
                 record, _duplicate = await evidence.upload_evidence(
                     session,

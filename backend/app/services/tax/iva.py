@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument, FiscalDocumentTax, FiscalRetention, TaxPeriod
 from app.services.tax.completeness import missing_tax_detail_document_ids
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.external_purchases import external_payment_details, external_review_reasons
 from app.services.tax.formatting import format_amount, quantize_amount
 
@@ -126,6 +127,7 @@ async def compute_iva(
         await session.scalars(
             select(FiscalDocument).where(
                 FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.tax_period_id == period.id,
             )
         )

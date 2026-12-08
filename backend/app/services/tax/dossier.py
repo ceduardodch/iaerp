@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthContext
 from app.models.receivables import Movement, Receivable
 from app.models.tax import FiscalDocument, FiscalRetention
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.formatting import quantize_amount
 
 # Prefijo que usa la conciliacion bancaria al registrar el movimiento
@@ -167,10 +168,14 @@ async def _retentions_for(
 
     # El ISD bancario pertenece a su comprobante incluso si su referencia
     # coincide con el número de una factura de la empresa.
-    rows = list(
-        await session.scalars(
-            select(FiscalRetention).where(
+    source_rows = list(
+        await session.execute(
+            select(FiscalRetention, FiscalDocument)
+            .join(FiscalDocument, FiscalDocument.id == FiscalRetention.fiscal_document_id)
+            .where(
                 FiscalRetention.tenant_id == context.tenant_id,
+                FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalRetention.kind.in_(("IVA", "RENTA")),
                 FiscalRetention.supporting_document_number.in_(
                     [supporting_number, supporting_plain]
@@ -178,14 +183,11 @@ async def _retentions_for(
             )
         )
     )
-    if not rows:
+    if not source_rows:
         return []
 
     grouped: dict[uuid.UUID, DossierRetention] = {}
-    for row in rows:
-        source = await session.get(FiscalDocument, row.fiscal_document_id)
-        if source is None or source.tenant_id != context.tenant_id:
-            continue
+    for row, source in source_rows:
         entry = grouped.get(source.id)
         if entry is None:
             entry = DossierRetention(
@@ -211,6 +213,7 @@ async def build_dossier(
     document = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.id == document_id,
         )
     )

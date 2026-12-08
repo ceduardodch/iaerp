@@ -20,7 +20,7 @@ from app.db.session import SessionFactory
 from app.models.payables import Payable, PayableMovement
 from app.models.tax import FiscalDocument, TaxPeriod
 from app.services.tax import evidence as evidence_service
-from tests.fixtures.sri_documents import CREDIT_NOTE_RECEIVED_IVA15_XML
+from tests.fixtures.sri_documents import CREDIT_NOTE_RECEIVED_IVA15_XML, received_by_tenant_a
 
 FIXTURES = Path(__file__).parent / "fixtures" / "sri"
 TENANT_A = uuid.UUID("11111111-1111-4111-8111-111111111111")
@@ -29,7 +29,7 @@ TAX_SCOPES = ["tax:read", "tax:write"]
 
 # RUC del tenant demo: los comprobantes de los fixtures van dirigidos a el, asi
 # que se clasifican como RECIBIDOS.
-DEMO_RECEIVER = "0777777777001"
+TENANT_A_CREDIT_NOTE = received_by_tenant_a(CREDIT_NOTE_RECEIVED_IVA15_XML)
 
 
 @pytest.fixture
@@ -74,7 +74,8 @@ async def upload_and_ingest(
     *,
     content: bytes | None = None,
 ) -> dict[str, Any]:
-    content = content if content is not None else (FIXTURES / filename).read_bytes()
+    if content is None:
+        content = received_by_tenant_a((FIXTURES / filename).read_bytes())
     upload = await client.post(
         "/api/v1/tax/evidence",
         headers=auth(token, f"tax-ev-{uuid.uuid4()}"),
@@ -174,14 +175,14 @@ async def test_received_credit_note_links_in_any_upload_order_and_reduces_payabl
             client,
             token,
             filename,
-            content=(CREDIT_NOTE_RECEIVED_IVA15_XML if filename == "nota_credito.xml" else None),
+            content=(TENANT_A_CREDIT_NOTE if filename == "nota_credito.xml" else None),
         )
     # La misma evidencia se puede procesar otra vez sin duplicar el ajuste.
     await upload_and_ingest(
         client,
         token,
         "nota_credito.xml",
-        content=CREDIT_NOTE_RECEIVED_IVA15_XML,
+        content=TENANT_A_CREDIT_NOTE,
     )
 
     period = await find_period(client, token, 2025, 11)
@@ -239,7 +240,7 @@ async def test_preliminary_txt_credit_note_never_creates_payable_movement(
         "VALOR_SIN_IMPUESTOS\tIVA\tIMPORTE_TOTAL\tNUMERO_DOCUMENTO_MODIFICADO\n"
         "0888888888001\tPROVEEDOR IVA DEMO\tNota de crédito\t001-002-000000112\t"
         "2211202504098888888800120010020000001121234567811\t22/11/2025\t"
-        "22/11/2025\t0777777777001\t5.00\t0.75\t5.75\t001-002-000019877\n"
+        "22/11/2025\t1799999999001\t5.00\t0.75\t5.75\t001-002-000019877\n"
     ).encode("iso-8859-1")
     upload = await client.post(
         "/api/v1/tax/evidence",
@@ -281,7 +282,7 @@ async def test_credit_note_with_unsupported_modified_type_is_not_auto_linked(
 ) -> None:
     token = await token_for(client)
     await upload_and_ingest(client, token, "factura_recibida_iva15.xml")
-    invalid_relation = CREDIT_NOTE_RECEIVED_IVA15_XML.replace(
+    invalid_relation = TENANT_A_CREDIT_NOTE.replace(
         b"<codDocModificado>01</codDocModificado>",
         b"<codDocModificado>07</codDocModificado>",
     )
@@ -319,7 +320,7 @@ async def test_credit_note_does_not_reopen_void_payable(client, stored_objects) 
         client,
         token,
         "nota_credito.xml",
-        content=CREDIT_NOTE_RECEIVED_IVA15_XML,
+        content=TENANT_A_CREDIT_NOTE,
     )
 
     async with SessionFactory() as session:
@@ -344,9 +345,9 @@ async def test_authorized_credit_note_cannot_be_relinked_after_application(
         client,
         token,
         "nota_credito.xml",
-        content=CREDIT_NOTE_RECEIVED_IVA15_XML,
+        content=TENANT_A_CREDIT_NOTE,
     )
-    changed_relation = CREDIT_NOTE_RECEIVED_IVA15_XML.replace(
+    changed_relation = TENANT_A_CREDIT_NOTE.replace(
         b"001-002-000019877", b"001-002-000019878"
     )
     upload = await client.post(
@@ -546,7 +547,7 @@ async def test_annual_credit_note_inherits_source_purchase_classification(
         client,
         token,
         "nota_credito.xml",
-        content=CREDIT_NOTE_RECEIVED_IVA15_XML,
+        content=TENANT_A_CREDIT_NOTE,
     )
     async with SessionFactory.begin() as session:
         payable = await session.scalar(select(Payable))
@@ -571,7 +572,7 @@ async def test_annual_credit_note_inherits_source_purchase_classification(
 async def test_annual_unlinked_credit_note_stays_pending(client, stored_objects) -> None:
     token = await token_for(client)
     await upload_and_ingest(client, token, "factura_recibida_iva15.xml")
-    unsupported_relation = CREDIT_NOTE_RECEIVED_IVA15_XML.replace(
+    unsupported_relation = TENANT_A_CREDIT_NOTE.replace(
         b"<codDocModificado>01</codDocModificado>",
         b"<codDocModificado>07</codDocModificado>",
     )

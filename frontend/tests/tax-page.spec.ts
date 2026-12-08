@@ -451,6 +451,23 @@ test('recupera los XML faltantes desde el SRI y muestra el resultado', async ({ 
   await expect(status).toContainText('1 recuperados')
 })
 
+test('excluye los XML de otro receptor de los pendientes y del reintento', async ({ page }) => {
+  await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/xml-recovery`, route => route.fulfill({
+    json: {
+      id: '12121212-1212-4212-8212-121212121212', taxPeriodId: PERIOD_ID,
+      status: 'COMPLETED', totalCount: 1, processedCount: 1, recoveredCount: 0,
+      unavailableCount: 0, failedCount: 1, blockedReceiverCount: 1,
+      items: [{ documentId: '55555555-5555-4555-8555-555555555555', status: 'FAILED', failureReason: 'RECEIVER_MISMATCH' }],
+    },
+  }))
+  await page.getByRole('button', { name: 'Completar XML desde el SRI' }).click()
+  const status = page.locator('.tax-recovery-status')
+  await expect(status).toContainText('1 con otro receptor')
+  await expect(status).toContainText('1 comprobante(s) del período excluidos')
+  await expect(status).not.toContainText('volver a intentar')
+  await expect(status.locator('.tax-recovery-missing')).toHaveCount(0)
+})
+
 test('identifica los comprobantes que el SRI no pudo recuperar', async ({ page }) => {
   await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/xml-recovery`, (route) =>
     route.fulfill({

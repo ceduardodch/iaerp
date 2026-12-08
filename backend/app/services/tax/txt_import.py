@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
+from app.services.tax.identification import document_direction
 from app.services.tax.sri_xml import parse_sri_date
 
 MAX_TXT_BYTES = 10 * 1024 * 1024
@@ -100,7 +101,7 @@ def _optional_decimal(value: str | None) -> Decimal | None:
         return None
 
 
-def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
+def parse_received_txt(data: bytes, *, tenant_ruc: str | None = None) -> list[ParsedTxtRow]:
     """Lee el listado de comprobantes recibidos/emitidos del portal."""
     if not data:
         raise HTTPException(status_code=422, detail="TXT file is empty")
@@ -121,6 +122,10 @@ def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
             internal: (raw.get(column) or "").strip()
             for column, internal in _COLUMNS.items()
         }
+        if tenant_ruc is not None and any(values.values()):
+            document_direction(
+                values["issuer_identification"], values["receiver_identification"], tenant_ruc
+            )
         access_key = values["access_key"]
         issue_date = parse_sri_date(values["issue_date"])
         if not access_key or issue_date is None:

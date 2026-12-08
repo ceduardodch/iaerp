@@ -1382,7 +1382,8 @@ export type TaxXmlRecoveryJob = {
   recoveredCount: number
   unavailableCount: number
   failedCount: number
-  items: Array<{ documentId: string; status: 'PENDING' | 'RECOVERED' | 'UNAVAILABLE' | 'FAILED' }>
+  blockedReceiverCount?: number
+  items: Array<{ documentId: string; status: 'PENDING' | 'RECOVERED' | 'UNAVAILABLE' | 'FAILED'; failureReason?: string | null }>
   startedAt?: string | null
   completedAt?: string | null
 }

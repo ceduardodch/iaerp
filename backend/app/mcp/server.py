@@ -555,7 +555,9 @@ async def tax_process_received_reports(
                 skipped=result.skipped,
                 preliminary=result.preliminary,
                 recovery_job=TaxXmlRecoveryJobRead.model_validate(
-                    xml_recovery.job_read_payload(result.recovery_job, items=[])
+                    await xml_recovery.job_read_payload(
+                        session, context, result.recovery_job, items=[]
+                    )
                 ),
             )
             return (

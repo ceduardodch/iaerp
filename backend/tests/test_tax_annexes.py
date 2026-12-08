@@ -10,6 +10,7 @@ import pytest
 from app.services.tax import annexes as annexes_service
 from app.services.tax import evidence as evidence_service
 from app.services.tax import ingest as ingest_service
+from tests.fixtures.sri_documents import received_by_tenant_a
 
 FIXTURES = Path(__file__).parent / "fixtures" / "sri"
 TENANT_ID = "11111111-1111-4111-8111-111111111111"
@@ -54,11 +55,12 @@ def _headers(token: str, prefix: str) -> dict[str, str]:
 async def _upload_and_ingest(
     client, token: str, filename: str, *, content: bytes | None = None
 ) -> None:
-    payload = content if content is not None else (FIXTURES / filename).read_bytes()
+    if content is None:
+        content = received_by_tenant_a((FIXTURES / filename).read_bytes())
     uploaded = await client.post(
         "/api/v1/tax/evidence",
         headers=_headers(token, "tax-evidence"),
-        files={"file": (filename, payload, "application/xml")},
+        files={"file": (filename, content, "application/xml")},
     )
     assert uploaded.status_code == 201, uploaded.text
     ingested = await client.post(

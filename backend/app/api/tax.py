@@ -86,6 +86,7 @@ from app.services.tax import periods as periods_service
 from app.services.tax import received_reports as received_reports_service
 from app.services.tax import reporting as reporting_service
 from app.services.tax.annual_summary import read_annual_summary
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.formatting import format_amount
 from app.services.unit_of_work import append_audit, execute_idempotent
 
@@ -464,6 +465,10 @@ async def post_evidence(
     payload = await file.read(evidence_service.MAX_EVIDENCE_SIZE + 1)
 
     async def upload() -> tuple[str, dict[str, object]]:
+        kind = evidence_service.classify_file_type(file.filename or "")
+        if len(payload) <= evidence_service.MAX_EVIDENCE_SIZE and kind in {"TXT", "XML", "ZIP"}:
+            tenant_ruc = await _tenant_ruc(session, context)
+            ingest_service.validate_evidence_owner(kind, payload, tenant_ruc)
         record, duplicate = await evidence_service.upload_evidence(
             session,
             context,
@@ -633,7 +638,9 @@ async def post_received_reports_process(
             skipped=result.skipped,
             preliminary=result.preliminary,
             recovery_job=TaxXmlRecoveryJobRead.model_validate(
-                xml_recovery.job_read_payload(result.recovery_job, items=[])
+                await xml_recovery.job_read_payload(
+                    session, context, result.recovery_job, items=[]
+                )
             ),
         )
         return (
@@ -734,7 +741,7 @@ async def post_evidence_bulk(
         if apply_retentions:
             # Se delega en el flujo de cartera, que ya cruza la retencion con su
             # factura y registra el movimiento; aqui no se reimplementa.
-            candidates = bulk_service.retention_files(payload_files)
+            candidates = bulk_service.retention_files(payload_files, tenant_ruc=ruc)
             if candidates:
                 batch = await receivables.import_retention_xml_batch(
                     session,
@@ -821,7 +828,7 @@ async def get_period_xml_recovery(
         return None
     items = await xml_recovery.unresolved_items(session, context, job_id=job.id)
     return TaxXmlRecoveryJobRead.model_validate(
-        xml_recovery.job_read_payload(job, items=items),
+        await xml_recovery.job_read_payload(session, context, job, items=items),
     )
 
 
@@ -843,7 +850,7 @@ async def post_period_xml_recovery(
         return (
             str(job.id),
             TaxXmlRecoveryJobRead.model_validate(
-                xml_recovery.job_read_payload(job, items=[]),
+                await xml_recovery.job_read_payload(session, context, job, items=[]),
             ).model_dump(mode="json", by_alias=True),
         )
 
@@ -933,6 +940,7 @@ async def get_period_documents(
         select(FiscalDocument)
         .where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.tax_period_id == period.id,
         )
         .order_by(FiscalDocument.issue_date, FiscalDocument.access_key)

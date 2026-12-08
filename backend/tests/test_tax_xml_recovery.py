@@ -598,8 +598,36 @@ async def test_recovery_rejects_xml_for_another_tenant(client, monkeypatch) -> N
     )
     assert status.status_code == 200, status.text
     assert status.json()["items"] == [
-        {"documentId": str(document_id), "status": "FAILED"}
+        {"documentId": str(document_id), "status": "FAILED", "failureReason": "RECEIVER_MISMATCH"}
     ]
+    assert status.json()["blockedReceiverCount"] == 1
+    retry = await client.post(
+        f"/api/v1/tax/periods/{period_id}/xml-recovery",
+        headers=_auth(token, "recover-xml-after-mismatch"),
+    )
+    assert retry.status_code == 201
+    assert retry.json()["totalCount"] == 0
+    assert retry.json()["blockedReceiverCount"] == 1
+    latest = await client.get(f"/api/v1/tax/periods/{period_id}/xml-recovery", headers=_auth(token))
+    assert latest.json()["blockedReceiverCount"] == 1
+
+
+async def test_recovery_does_not_quarantine_unidentified_receiver(client):
+    period_id, document_id, key = await _seed_preliminary()
+    token = await _token(client)
+    url = f"/api/v1/tax/periods/{period_id}/xml-recovery"
+    created = await client.post(url, headers=_auth(token, "recovery-ambiguous-receiver1"))
+    await run_recovery_job(
+        uuid.UUID(created.json()["id"]),
+        sri_client=FakeSRIClient(_authorized_xml(key, receiver_ruc="9999999999999")),
+    )
+    status = (await client.get(url, headers=_auth(token))).json()
+    assert status["blockedReceiverCount"] == 0
+    assert status["items"] == [
+        {"documentId": str(document_id), "status": "FAILED", "failureReason": None}
+    ]
+    retry = await client.post(url, headers=_auth(token, "recovery-ambiguous-receiver2"))
+    assert retry.json()["totalCount"] == 1
 
 
 async def test_recovery_requires_write_scope_and_hides_jobs_from_other_tenants(client) -> None:

@@ -299,10 +299,16 @@ export function TaxPage({
     },
   })
 
+  const recoveryReceiverMismatches = xmlRecoveryQuery.data?.items.filter(
+    item => item.failureReason === 'RECEIVER_MISMATCH',
+  ).length ?? 0
+  const recoveryOtherFailures = (xmlRecoveryQuery.data?.failedCount ?? 0) - recoveryReceiverMismatches
+  const blockedReceiverCount = xmlRecoveryQuery.data?.blockedReceiverCount ?? 0
+
   const recoveryMissingDocuments = useMemo(() => {
     const unresolvedIds = new Set(
       (xmlRecoveryQuery.data?.items ?? [])
-        .filter((item) => item.status === 'UNAVAILABLE' || item.status === 'FAILED')
+        .filter((item) => item.status === 'UNAVAILABLE' || (item.status === 'FAILED' && item.failureReason !== 'RECEIVER_MISMATCH'))
         .map((item) => item.documentId),
     )
     return (documentsQuery.data ?? []).filter((document) => unresolvedIds.has(document.id))
@@ -944,10 +950,15 @@ export function TaxPage({
                 {xmlRecoveryQuery.data.processedCount} de {xmlRecoveryQuery.data.totalCount} revisados
                 {' · '}{xmlRecoveryQuery.data.recoveredCount} recuperados
                 {' · '}{xmlRecoveryQuery.data.unavailableCount} no disponibles
-                {' · '}{xmlRecoveryQuery.data.failedCount} con error
+                {' · '}{recoveryOtherFailures} con error
+                {recoveryReceiverMismatches > 0 && <> · {recoveryReceiverMismatches} con otro receptor</>}
               </p>
+              {blockedReceiverCount > 0 && <p className="fine-print">
+                {blockedReceiverCount} comprobante(s) del período excluidos. El XML autorizado identifica
+                a otro receptor. Estos comprobantes quedan fuera del 104 y de futuras búsquedas.
+              </p>}
               {xmlRecoveryQuery.data.status === 'COMPLETED' &&
-              (xmlRecoveryQuery.data.unavailableCount > 0 || xmlRecoveryQuery.data.failedCount > 0) ? (
+              (xmlRecoveryQuery.data.unavailableCount > 0 || recoveryOtherFailures > 0) ? (
                 <>
                   <p className="fine-print">
                     Puedes volver a intentar o cargar a mano el XML/ZIP de estos comprobantes.
@@ -968,7 +979,7 @@ export function TaxPage({
                 </>
               ) : null}
               {xmlRecoveryQuery.data.status === 'COMPLETED' &&
-              xmlRecoveryQuery.data.totalCount === 0 ? (
+              xmlRecoveryQuery.data.totalCount === 0 && blockedReceiverCount === 0 ? (
                 <p className="fine-print">
                   No se hallaron claves válidas para consultar. Carga los XML o un ZIP desde el SRI.
                 </p>

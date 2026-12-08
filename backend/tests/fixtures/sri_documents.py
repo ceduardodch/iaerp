@@ -33,3 +33,8 @@ CREDIT_NOTE_RECEIVED_IVA15_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
   ]]></comprobante>
 </autorizacion>
 """
+
+
+def received_by_tenant_a(receipt: bytes) -> bytes:
+    """Adapta el receptor de los ejemplos SRI al RUC sembrado para la empresa A."""
+    return receipt.replace(b"0777777777001", b"1799999999001")

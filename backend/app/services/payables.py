@@ -32,6 +32,7 @@ from app.schemas.payables import (
     PaymentScheduleCreate,
 )
 from app.services import analytics
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.periods import get_or_create_period, refresh_period_statuses
 
 
@@ -483,6 +484,7 @@ async def create_from_fiscal_document(
     document = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.id == document_id,
         )
     )
@@ -509,6 +511,7 @@ async def review_fiscal_document(
     document = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.id == data.document_id,
         )
     )
@@ -636,6 +639,7 @@ async def prepare_bulk_fiscal_review(
     document = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.id == document_id,
         )
     )
@@ -1017,6 +1021,7 @@ async def sync_fiscal_document(
         source = await session.scalar(
             select(FiscalDocument).where(
                 FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.access_key == document.related_access_key,
             )
         )

@@ -17,6 +17,7 @@ from app.services.tax import ats_customers
 from app.services.tax.ats import ats_filename, build_ats_xml, build_ats_zip
 from app.services.tax.ats_builder import build_ats_input
 from app.services.tax.ats_validation import validate_ats_xml
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.external_purchases import external_payment_details, external_review_reasons
 
 
@@ -39,8 +40,9 @@ async def generate_ats(
     documents = list(
         await session.scalars(
             select(FiscalDocument).where(
-                    FiscalDocument.cancelled_at.is_(None),
+                FiscalDocument.cancelled_at.is_(None),
                 FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.tax_period_id == period.id,
             )
         )
@@ -64,6 +66,7 @@ async def generate_ats(
                 select(FiscalDocument).where(
                     FiscalDocument.cancelled_at.is_(None),
                     FiscalDocument.tenant_id == context.tenant_id,
+                    eligible_fiscal_document(),
                     FiscalDocument.access_key.in_(related_keys),
                 )
             )

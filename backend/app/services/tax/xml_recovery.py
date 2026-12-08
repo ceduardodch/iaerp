@@ -6,22 +6,33 @@ import uuid
 from collections.abc import Sequence
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument, TaxPeriod, TaxXmlRecoveryItem, TaxXmlRecoveryJob
 from app.services import access_key as access_key_service
+from app.services.tax.document_scope import eligible_fiscal_document
 
 RECOVERY_REQUESTED_EVENT = "tax.xml_recovery.requested"
 
 
-def job_read_payload(
+async def job_read_payload(
+    session: AsyncSession,
+    context: AuthContext,
     job: TaxXmlRecoveryJob,
     *,
     items: Sequence[TaxXmlRecoveryItem],
 ) -> dict[str, object]:
     """Expone solo los campos públicos del trabajo y descarta metadatos ORM."""
+    excluded_count = await session.scalar(
+        select(func.count(FiscalDocument.id)).where(
+            FiscalDocument.tenant_id == context.tenant_id,
+            FiscalDocument.tax_period_id == job.tax_period_id,
+            FiscalDocument.cancelled_at.is_(None),
+            ~eligible_fiscal_document(),
+        )
+    )
     return {
         "id": job.id,
         "tax_period_id": job.tax_period_id,
@@ -32,6 +43,7 @@ def job_read_payload(
         "unavailable_count": job.unavailable_count,
         "failed_count": job.failed_count,
         "items": list(items),
+        "blocked_receiver_count": excluded_count or 0,
         "started_at": job.started_at,
         "completed_at": job.completed_at,
     }
@@ -82,6 +94,7 @@ async def create_job(
             await session.scalars(
                 select(FiscalDocument)
                 .where(
+                    eligible_fiscal_document(),
                     FiscalDocument.cancelled_at.is_(None),
                     FiscalDocument.tenant_id == context.tenant_id,
                     FiscalDocument.tax_period_id == period_id,
@@ -118,6 +131,7 @@ async def create_job(
         await session.scalars(
             select(FiscalDocument)
             .where(
+                eligible_fiscal_document(),
                 FiscalDocument.cancelled_at.is_(None),
                 FiscalDocument.tenant_id == context.tenant_id,
                 FiscalDocument.tax_period_id == period_id,

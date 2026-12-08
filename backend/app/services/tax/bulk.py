@@ -5,7 +5,8 @@ recibidos, retenciones) y la sube de una vez. Este modulo:
 
 1. **Clasifica** cada archivo leyendo su contenido, no su nombre: tipo de
    comprobante, si es emitido o recibido (comparando el RUC del emisor con el de
-   la entidad) y **a que periodo va segun la fecha real de emision**.
+   la entidad y verificando al receptor) y **a que periodo va segun la fecha
+   real de emision**.
 2. Muestra un **previo** que no escribe nada, para revisar antes de confirmar.
 3. Al confirmar, guarda la evidencia (dedupe por hash) y crea o actualiza los
    ``FiscalDocument``.
@@ -27,7 +28,8 @@ from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument
 from app.services.tax import evidence as evidence_service
 from app.services.tax import periods as periods_service
-from app.services.tax.ingest import extract_xml_members, upsert_parsed_document
+from app.services.tax.identification import document_direction
+from app.services.tax.ingest import extract_xml_members, ingest_evidence, upsert_parsed_document
 from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
 from app.services.tax.txt_import import parse_received_txt
 
@@ -103,7 +105,9 @@ def _item_from_parsed(
     source_archive: str | None,
     tenant_ruc: str,
 ) -> BulkItem:
-    direction = "EMITIDO" if parsed.issuer_identification == tenant_ruc else "RECIBIDO"
+    direction = document_direction(
+        parsed.issuer_identification, parsed.receiver_identification, tenant_ruc
+    )
     counterparty_is_issuer = direction == "RECIBIDO"
     return BulkItem(
         filename=filename,
@@ -144,7 +148,7 @@ async def preview_bulk(
 
         if lowered.endswith(".txt") or lowered.endswith(".csv"):
             try:
-                rows = parse_received_txt(content)
+                rows = parse_received_txt(content, tenant_ruc=tenant_ruc)
             except HTTPException as exc:
                 result.items.append(
                     BulkItem(
@@ -157,18 +161,25 @@ async def preview_bulk(
                 result.errors += 1
                 continue
             for row in rows:
+                direction = document_direction(
+                    row.issuer_identification, row.receiver_identification, tenant_ruc
+                )
                 result.items.append(
                     BulkItem(
                         filename=filename,
                         source_archive=archive,
                         doc_type=row.doc_type,
-                        direction="RECIBIDO",
+                        direction=direction,
                         access_key=row.access_key,
                         issue_date=row.issue_date.isoformat(),
                         period_year=row.issue_date.year,
                         period_month=row.issue_date.month,
-                        counterparty_identification=row.issuer_identification,
-                        counterparty_name=row.issuer_name,
+                        counterparty_identification=(
+                            row.issuer_identification
+                            if direction == "RECIBIDO"
+                            else row.receiver_identification
+                        ),
+                        counterparty_name=row.issuer_name if direction == "RECIBIDO" else None,
                         total=row.total,
                     )
                 )
@@ -193,6 +204,12 @@ async def preview_bulk(
 
         try:
             parsed = parse_authorized_document(content)
+            item = _item_from_parsed(
+                parsed,
+                filename=filename,
+                source_archive=archive,
+                tenant_ruc=tenant_ruc,
+            )
         except HTTPException as exc:
             result.items.append(
                 BulkItem(
@@ -204,13 +221,6 @@ async def preview_bulk(
             )
             result.errors += 1
             continue
-
-        item = _item_from_parsed(
-            parsed,
-            filename=filename,
-            source_archive=archive,
-            tenant_ruc=tenant_ruc,
-        )
 
         existing = await session.scalar(
             select(FiscalDocument).where(
@@ -229,7 +239,7 @@ async def preview_bulk(
 
     if result.errors:
         result.notes.append(
-            f"{result.errors} archivo(s) no se pudieron leer; el resto si se procesara."
+            f"{result.errors} archivo(s) rechazados. Revisa el motivo de cada archivo."
         )
     return result
 
@@ -247,9 +257,17 @@ async def apply_bulk(
     for filename, content, archive in _expand(files):
         lowered = filename.lower()
 
-        # La evidencia se guarda siempre: el archivo original es el respaldo,
-        # aunque su contenido no se pueda interpretar.
+        listing = lowered.endswith((".txt", ".csv"))
+        parsed = None
+        item = None
         try:
+            if listing:
+                parse_received_txt(content, tenant_ruc=tenant_ruc)
+            elif not lowered.endswith(".pdf"):
+                parsed = parse_authorized_document(content)
+                item = _item_from_parsed(
+                    parsed, filename=filename, source_archive=archive, tenant_ruc=tenant_ruc
+                )
             evidence, duplicate_file = await evidence_service.upload_evidence(
                 session,
                 context,
@@ -276,18 +294,12 @@ async def apply_bulk(
                     source_archive=archive,
                     status="OK",
                     doc_type="PDF",
-                    error=(
-                        "Guardado como respaldo; sus valores no se leen automaticamente."
-                    ),
+                    error=("Guardado como respaldo; sus valores no se leen automaticamente."),
                 )
             )
             continue
 
-        if lowered.endswith(".txt") or lowered.endswith(".csv"):
-            # El TXT se procesa con la ingesta existente, que ya marca
-            # preliminares las filas sin valores.
-            from app.services.tax.ingest import ingest_evidence
-
+        if listing:
             ingest = await ingest_evidence(
                 session,
                 context,
@@ -309,26 +321,7 @@ async def apply_bulk(
             )
             continue
 
-        try:
-            parsed = parse_authorized_document(content)
-        except HTTPException as exc:
-            result.items.append(
-                BulkItem(
-                    filename=filename,
-                    source_archive=archive,
-                    status="ERROR",
-                    error=str(exc.detail),
-                )
-            )
-            result.errors += 1
-            continue
-
-        item = _item_from_parsed(
-            parsed,
-            filename=filename,
-            source_archive=archive,
-            tenant_ruc=tenant_ruc,
-        )
+        assert parsed is not None and item is not None
         _document, created = await upsert_parsed_document(
             session,
             context,
@@ -350,16 +343,17 @@ async def apply_bulk(
         result.periods[key] = result.periods.get(key, 0) + 1
 
     # Los estados de periodo se recalculan una sola vez al final del lote.
-    await periods_service.refresh_period_statuses(session, context)
+    if result.created or result.updated:
+        await periods_service.refresh_period_statuses(session, context)
 
     if result.errors:
         result.notes.append(
-            f"{result.errors} archivo(s) no se pudieron leer y no se registraron."
+            f"{result.errors} archivo(s) rechazados. Revisa el motivo de cada archivo."
         )
     return result
 
 
-def retention_files(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
+def retention_files(files: list[tuple[str, bytes]], *, tenant_ruc: str) -> list[tuple[str, bytes]]:
     """Archivos del lote que son comprobantes de retencion, para cartera.
 
     Se usan tal cual para delegar en ``receivables.import_retention_xml_batch``,
@@ -370,9 +364,12 @@ def retention_files(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
         if filename.lower().endswith(".xml"):
             try:
                 parsed = parse_authorized_document(content)
+                direction = document_direction(
+                    parsed.issuer_identification, parsed.receiver_identification, tenant_ruc
+                )
             except HTTPException:
                 continue
-            if parsed.receivable_retentions:
+            if direction == "RECIBIDO" and parsed.receivable_retentions:
                 selected.append((filename, content))
     return selected
 
