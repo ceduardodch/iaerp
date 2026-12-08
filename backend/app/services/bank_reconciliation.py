@@ -275,6 +275,54 @@ async def _active_movements(
     )
 
 
+async def _manual_replacement_requires_review(
+    session: AsyncSession,
+    context: AuthContext,
+    *,
+    candidate: ReceivableCandidate,
+    credit: BankTransaction,
+    correlation_id: str,
+    idempotency_key: str,
+) -> bool:
+    """Prove the post-reversal fiscal balance without retaining simulated writes.
+
+    The outer tenant lock spans both this savepoint and the eventual payment.
+    Unresolved evidence is a review, never permission to ignore withholdings.
+    """
+    from app.services.tax.receivable_retentions import sync_receivable_retentions
+
+    assert candidate.manual_payment is not None
+    receivable_id, movement_id = candidate.receivable.id, candidate.manual_payment.id
+    async with session.begin_nested() as preview:
+        await receivables.reverse_movement(
+            session,
+            context,
+            receivable_id=receivable_id,
+            movement_id=movement_id,
+            reason="Comprobación previa del reemplazo de cobro con evidencia bancaria",
+            correlation_id=correlation_id,
+            idempotency_key=_child_idempotency_key(
+                idempotency_key, operation="preflight", transaction_id=credit.transaction_id
+            ),
+        )
+        result = await sync_receivable_retentions(
+            session,
+            context,
+            receivable_id=receivable_id,
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        )
+        balance = await receivables.compute_receivable_balance(
+            session, tenant_id=context.tenant_id, receivable=candidate.receivable
+        )
+        requires_review = result.pending > 0 or balance != credit.amount
+        await preview.rollback()
+    # Savepoint rollback expires modified ORM entities. Refresh explicitly;
+    # subsequent async callers must not trigger an implicit lazy database read.
+    await session.refresh(candidate.receivable)
+    return requires_review
+
+
 async def _manual_correction_candidate(
     session: AsyncSession,
     *,
@@ -677,6 +725,7 @@ async def _import_bank_statement(
     matches: list[BankStatementMatchRead] = []
     ambiguous_amounts: set[Decimal] = set()
     deferred_amounts: set[Decimal] = set()
+    retention_review_ids: set[str] = set()
     for amount, amount_credits in credits_by_amount.items():
         last_credit_date = max(credit.occurred_at.date() for credit in amount_credits)
         amount_candidates = [
@@ -693,6 +742,16 @@ async def _import_bank_statement(
         earlier_date = earlier_pending_dates.get(amount)
         if earlier_date is not None and candidate.document.issue_date <= earlier_date:
             deferred_amounts.add(amount)
+            continue
+        if candidate.manual_payment is not None and await _manual_replacement_requires_review(
+            session,
+            context,
+            candidate=candidate,
+            credit=credit,
+            correlation_id=correlation_id,
+            idempotency_key=idempotency_key,
+        ):
+            retention_review_ids.add(credit.transaction_id)
             continue
         status = "MATCHED"
         detail = (
@@ -1051,6 +1110,14 @@ async def _import_bank_statement(
         if _bank_reference(credit) in imported_references:
             review_status = "ALREADY_RECORDED"
             review_detail = "La referencia bancaria ya consta en el historial de Cartera."
+        elif credit.transaction_id in retention_review_ids:
+            review_status = "NO_EXACT_MATCH"
+            review_detail = (
+                "El respaldo fiscal cambia el saldo o tiene retenciones pendientes de revisión "
+                "al sustituir el cobro manual. Revisa sus referencias y valores "
+                "antes de conciliar. "
+                "El cobro manual y sus retenciones se conservaron sin cambios."
+            )
         elif credit.amount in deferred_amounts:
             review_status = "AMBIGUOUS"
             review_detail = (

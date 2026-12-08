@@ -7,6 +7,18 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **Extracto bancario y retenciones históricas, 8 de diciembre, validado localmente.**
+  Corregida la identidad entre el número completo del comprobante manual y su
+  autorización XML, conservando movimientos y referencias y auditando el vínculo.
+  El reemplazo bancario comprueba antes el saldo fiscal; una referencia en conflicto
+  queda para revisión y permite procesar otros cruces válidos. Pasaron 56 pruebas
+  dirigidas, con 14 nuevas, Ruff y mypy. Revisión independiente ERP/QA: 81
+  regresiones y 11 casos propios correctos, sin P0/P1. El escáner de secretos
+  pasó con la configuración fijada del repositorio. Suite completa y CI en curso;
+  pendiente publicación por CI/Coolify y verificación de salud y código servido.
+  Diagnóstico productivo de sólo lectura, sin confirmar una conciliación real.
+  [Evidencia](validation/bank-statement-20261208.md).
+
 - **Listados anuales, Tributario y Expedientes, 2 de diciembre, publicados.**
   PR [122](https://github.com/ceduardodch/iaerp/pull/122), con corrección de
   concurrencia en PR [123](https://github.com/ceduardodch/iaerp/pull/123),
