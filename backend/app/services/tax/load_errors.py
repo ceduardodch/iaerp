@@ -406,6 +406,8 @@ async def list_errors(
         if value is not None:
             query = query.where(column == value)
     if since is not None:
+        if since.utcoffset() is None:
+            raise HTTPException(422, "Las fechas de diagnóstico deben incluir zona horaria")
         query = query.where(TaxLoadError.created_at >= since)
     return list(
         await session.scalars(
