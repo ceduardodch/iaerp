@@ -8,7 +8,13 @@
 
 **Última actualización:** 2026-12-08 (America/Guayaquil)
 
-> **Estado actual (2026-07-23):** plan UI/UX (Sprints 1-9) **completo**; además
+**Cierre del 8 de diciembre.** Historial general de errores y recuperación de
+retenciones publicados en producción (PR #128 y #129, aplicación `9044bc4`).
+El panel y la descarga se verificaron en BTOB. El exportador SSH y la comprobación
+final de las tres retenciones en DATA-CLIP se detallan en el
+[relevo](docs/validation/system-errors-handoff-20261208.md).
+
+> **Antecedente (2026-07-23):** plan UI/UX (Sprints 1-9) **completo**; además
 > cliente **SRI real** (`SoapSRIClient`) e integración **Gmail** listos en código.
 > CI verde en `release`. En preparación de **go-live** — lo pendiente depende del
 > operador (cert `.p12`, OAuth de Google, certificar contra celcer, migración).
