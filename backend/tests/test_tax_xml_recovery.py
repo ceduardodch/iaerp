@@ -778,8 +778,9 @@ async def test_large_job_uses_normalized_items_without_a_thousand_document_cutof
     assert item_count == 1201
 
 
-async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
-    client, monkeypatch
+@pytest.mark.parametrize("service_restored", [False, True])
+async def test_deferred_redirect_does_not_hold_other_invoice(
+    client, monkeypatch, service_restored
 ):
     period_id, failed_document_id, unavailable_key = await _seed_preliminary()
     good_key = _valid_key_for_sequence(19878)
@@ -799,7 +800,7 @@ async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
         good_document_id = good.id
 
     async def upload(**kwargs):
-        assert kwargs["data"] == _authorized_xml(good_key)
+        assert kwargs["data"] in {_authorized_xml(good_key), _authorized_xml(unavailable_key)}
 
     monkeypatch.setattr(evidence_service.storage, "upload_private_object", upload)
     monkeypatch.setattr(recovery_worker.asyncio, "sleep", lambda _: _noop())
@@ -808,7 +809,7 @@ async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
     class Client(FakeSRIClient):
         async def check_authorization(self, access_key):
             calls[access_key] += 1
-            if access_key == unavailable_key:
+            if access_key == unavailable_key and (calls[access_key] <= 3 or not service_restored):
                 response = httpx.Response(
                     302, request=httpx.Request("POST", "https://sri.invalid")
                 )
@@ -818,7 +819,7 @@ async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
             if calls[access_key] == 2:
                 return AuthorizationResult(status="AUTHORIZED", authorized_xml=None)
             return AuthorizationResult(
-                status="AUTHORIZED", authorized_xml=_authorized_xml(good_key)
+                status="AUTHORIZED", authorized_xml=_authorized_xml(access_key)
             )
 
     token = await _token(client)
@@ -826,25 +827,58 @@ async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
     created = await client.post(
         url, headers=_auth(token, "recover-after-redirect-0001")
     )
-    await run_recovery_job(uuid.UUID(created.json()["id"]), sri_client=Client(b""))
+    job_id = uuid.UUID(created.json()["id"])
+    await run_recovery_job(job_id, sri_client=Client(b""))
     status = (await client.get(url, headers=_auth(token))).json()
     assert calls == {unavailable_key: 3, good_key: 3}
-    assert status["status"] == "COMPLETED"
-    assert (
-        status["failedCount"],
-        status["recoveredCount"],
-        status["processedCount"],
-    ) == (1, 1, 2)
-    assert status["items"] == [
-        {
-            "documentId": str(failed_document_id),
-            "status": "FAILED",
-            "failureReason": "SRI_REDIRECT",
-        }
-    ]
+    assert (status["status"], status["failedCount"], status["recoveredCount"]) == ("QUEUED", 0, 1)
     async with SessionFactory() as session:
+        item = await session.scalar(select(TaxXmlRecoveryItem).where(
+            TaxXmlRecoveryItem.fiscal_document_id == failed_document_id,
+        ))
+        assert item.status == "PENDING" and item.failure_reason == "SRI_REDIRECT"
+        events = (await session.scalars(select(OutboxEvent).where(
+            OutboxEvent.aggregate_id == str(job_id),
+            OutboxEvent.event_type == "tax.xml_recovery.requested",
+        ).order_by(OutboxEvent.available_at))).all()
+        assert len(events) == 2
+        assert events[-1].available_at - item.updated_at == recovery_worker.DEFERRED_RETRY_DELAY
         doc = await session.get(FiscalDocument, good_document_id)
         assert doc is not None and not doc.is_preliminary
+
+    # Duplicate delivery during the waiting period cannot spend the retry early.
+    await run_recovery_job(job_id, sri_client=Client(b""))
+    assert calls == {unavailable_key: 3, good_key: 3}
+    async with SessionFactory() as session:
+        events = (await session.scalars(select(OutboxEvent.id).where(
+            OutboxEvent.aggregate_id == str(job_id),
+            OutboxEvent.event_type == "tax.xml_recovery.requested",
+        ))).all()
+        assert len(events) == 2
+    advance_past_deferred_retry(monkeypatch)
+    await run_recovery_job(job_id, sri_client=Client(b""))
+    await run_recovery_job(job_id, sri_client=Client(b""))
+    done = (await client.get(url, headers=_auth(token))).json()
+    assert done["status"] == "COMPLETED" and done["processedCount"] == 2
+    if service_restored:
+        assert done["recoveredCount"] == 2 and done["items"] == []
+        assert calls == {unavailable_key: 4, good_key: 3}
+    else:
+        assert (done["failedCount"], done["recoveredCount"]) == (1, 1)
+        assert calls == {unavailable_key: 6, good_key: 3}
+        assert done["items"] == [{
+            "documentId": str(failed_document_id), "status": "FAILED",
+            "failureReason": "SRI_REDIRECT",
+        }]
+
+
+def advance_past_deferred_retry(monkeypatch):
+    original = recovery_worker.datetime
+    class Later(original):
+        @classmethod
+        def now(cls, tz=None):
+            return original.now(tz) + recovery_worker.DEFERRED_RETRY_DELAY
+    monkeypatch.setattr(recovery_worker, "datetime", Later)
 
 
 async def test_technical_failure_is_requeued_for_worker_retry(client, monkeypatch) -> None:

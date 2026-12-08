@@ -9,7 +9,7 @@ from decimal import InvalidOperation
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.auth import AuthContext
 from app.core.config import get_settings
@@ -31,6 +31,7 @@ settings = get_settings()
 CONSUMER_NAME = "iaerp.tax_xml_recovery"
 LEASE_DURATION = timedelta(minutes=3)
 REQUEST_DELAY_SECONDS = 0.25
+DEFERRED_RETRY_DELAY = timedelta(minutes=5)
 
 
 class RecoveryAlreadyRunningError(RuntimeError):
@@ -74,6 +75,8 @@ def _apply_item_status(
     if item.status != "PENDING":
         return
     item.status = status
+    if status == "RECOVERED":
+        item.failure_reason = None
     job.processed_count += 1
     if status == "RECOVERED":
         job.recovered_count += 1
@@ -92,6 +95,7 @@ async def _mark_item(
     cause: load_errors.Cause | None = None,
     stage: str = "validation",
     attempt: int | None = None,
+    defer_if_first: bool = False,
 ) -> None:
     async with SessionFactory() as session, session.begin():
         job = await session.get(TaxXmlRecoveryJob, job_id, with_for_update=True)
@@ -107,8 +111,9 @@ async def _mark_item(
             .with_for_update()
         )
         if item is not None and item.status == "PENDING":
+            defer = defer_if_first and item.failure_reason is None
+            item.failure_reason = cause.code if cause else None
             if cause is not None:
-                item.failure_reason = cause.code
                 await load_errors.record_best_effort(
                     session,
                     _context(job),
@@ -121,7 +126,12 @@ async def _mark_item(
                     job_id=job.id,
                     period_id=job.tax_period_id,
                 )
-            _apply_item_status(job, item=item, status=status)
+            if defer:
+                # PENDING + cause records that the first batch of requests was used.
+                item.updated_at = datetime.now(UTC)
+                job.lease_until = item.updated_at + LEASE_DURATION
+            else:
+                _apply_item_status(job, item=item, status=status)
 
 
 async def _record_recovery_error(
@@ -154,9 +164,12 @@ async def _fetch_xml(
     document_id: uuid.UUID,
     context: AuthContext,
     period_id: uuid.UUID,
+    *,
+    deferred: bool,
 ) -> bytes | None:
     """Una clave agotada deja avanzar el lote; fallos internos sí se delegan al worker."""
-    for attempt in range(1, 4):
+    for request_number in range(1, 4):
+        attempt = request_number + (3 if deferred else 0)
         retryable = True
         terminal_status = "FAILED"
         try:
@@ -191,16 +204,17 @@ async def _fetch_xml(
                 stage="authorization",
                 attempt=attempt,
             )
-            if attempt == 3:
+            if request_number == 3:
                 raise
-            await asyncio.sleep(2 ** (attempt - 1))
+            await asyncio.sleep(2 ** (request_number - 1))
             continue
 
-        if not retryable or attempt == 3:
+        if not retryable or request_number == 3:
             await _mark_item(
                 job_id,
                 document_id=str(document_id),
                 status=terminal_status,
+                defer_if_first=retryable,
                 cause=cause,
                 stage="authorization",
                 attempt=attempt,
@@ -218,7 +232,7 @@ async def _fetch_xml(
                 stage="authorization",
                 attempt=attempt,
             )
-        await asyncio.sleep(2 ** (attempt - 1))
+        await asyncio.sleep(2 ** (request_number - 1))
     raise AssertionError("Unreachable retry state")
 
 
@@ -227,21 +241,31 @@ async def _complete(job_id: uuid.UUID) -> None:
         job = await session.get(TaxXmlRecoveryJob, job_id, with_for_update=True)
         if job is None:
             return
-        pending_item = await session.scalar(
-            select(TaxXmlRecoveryItem.id)
-            .where(
-                TaxXmlRecoveryItem.tenant_id == job.tenant_id,
-                TaxXmlRecoveryItem.job_id == job.id,
-                TaxXmlRecoveryItem.status == "PENDING",
+        pending_item = (
+            await session.execute(
+                select(TaxXmlRecoveryItem.failure_reason, TaxXmlRecoveryItem.updated_at)
+                .where(
+                    TaxXmlRecoveryItem.tenant_id == job.tenant_id,
+                    TaxXmlRecoveryItem.job_id == job.id,
+                    TaxXmlRecoveryItem.status == "PENDING",
+                )
+                .order_by(
+                    TaxXmlRecoveryItem.failure_reason.is_not(None), TaxXmlRecoveryItem.updated_at
+                )
+                .limit(1)
             )
-            .limit(1)
-        )
+        ).first()
         if pending_item is not None:
-            # Un refresco mensual puede agregar comprobantes mientras el worker
-            # procesa su foto inicial. El nuevo evento outbox retomara el mismo
-            # trabajo y drenara estos pendientes sin perderlos.
+            # New arrivals run immediately; a failed key gets exactly one later cycle.
+            now = datetime.now(UTC)
+            cause, last_try = pending_item
+            available_at = now
+            if cause:
+                last_try = last_try.replace(tzinfo=UTC) if last_try.tzinfo is None else last_try
+                available_at = max(now, last_try + DEFERRED_RETRY_DELAY)
             job.status = "QUEUED"
-            job.lease_until = None
+            # Also marks that a future delivery is already present in the outbox.
+            job.lease_until = available_at if available_at > now else None
             job.completed_at = None
             session.add(
                 OutboxEvent(
@@ -251,7 +275,7 @@ async def _complete(job_id: uuid.UUID) -> None:
                     aggregate_id=str(job.id),
                     payload={"entity_id": str(job.id)},
                     correlation_id=str(job.id),
-                    available_at=datetime.now(UTC),
+                    available_at=available_at,
                 )
             )
             return
@@ -276,25 +300,31 @@ async def run_recovery_job(
             lease_until = lease_until.replace(tzinfo=UTC)
         if job.status == "RUNNING" and lease_until is not None and lease_until > now:
             raise RecoveryAlreadyRunningError("XML recovery job has an active lease")
-        job.status = "RUNNING"
-        job.lease_until = now + LEASE_DURATION
-        job.started_at = job.started_at or now
-        item_ids = list(
-            await session.scalars(
-                select(TaxXmlRecoveryItem.fiscal_document_id)
+        items = (
+            await session.execute(
+                select(TaxXmlRecoveryItem.fiscal_document_id, TaxXmlRecoveryItem.failure_reason)
                 .where(
                     TaxXmlRecoveryItem.tenant_id == job.tenant_id,
                     TaxXmlRecoveryItem.job_id == job.id,
                     TaxXmlRecoveryItem.status == "PENDING",
+                    or_(
+                        TaxXmlRecoveryItem.failure_reason.is_(None),
+                        TaxXmlRecoveryItem.updated_at <= now - DEFERRED_RETRY_DELAY,
+                    ),
                 )
                 .order_by(TaxXmlRecoveryItem.created_at, TaxXmlRecoveryItem.id)
             )
-        )
+        ).all()
+        if not items and job.status == "QUEUED" and lease_until is not None and lease_until > now:
+            return
+        job.status = "RUNNING"
+        job.lease_until = now + LEASE_DURATION
+        job.started_at = job.started_at or now
         tenant_id = job.tenant_id
         period_id = job.tax_period_id
         job_context = _context(job)
 
-    for item_index, document_id in enumerate(item_ids):
+    for item_index, (document_id, previous_cause) in enumerate(items):
         if item_index > 0:
             # Consulta secuencial y pausada: evita ráfagas contra el servicio SRI.
             await asyncio.sleep(REQUEST_DELAY_SECONDS)
@@ -324,7 +354,15 @@ async def run_recovery_job(
             await _mark_item(job_id, document_id=str(document_id), status="RECOVERED")
             continue
 
-        xml = await _fetch_xml(client, access_key, job_id, document_id, job_context, period_id)
+        xml = await _fetch_xml(
+            client,
+            access_key,
+            job_id,
+            document_id,
+            job_context,
+            period_id,
+            deferred=previous_cause is not None,
+        )
         if xml is None:
             continue
 
@@ -409,6 +447,7 @@ async def run_recovery_job(
                 assert current is not None
                 if current.cancelled_at is not None:
                     # La confirmación pudo llegar mientras el SRI respondía.
+                    item.failure_reason = None
                     _apply_item_status(job, item=item, status="UNAVAILABLE")
                     continue
                 _reject_unless(
@@ -444,6 +483,9 @@ async def run_recovery_job(
                     continue
                 receiver = parsed.receiver_identification
                 if not receiver_matches_tenant(receiver, tenant.ruc):
+                    if item.status != "PENDING":
+                        continue
+                    item.failure_reason = None
                     # An absent or anonymous identifier is insufficient to exclude a record.
                     if (
                         receiver
@@ -452,11 +494,8 @@ async def run_recovery_job(
                         and len(receiver) in (10, 13)
                         and receiver != "9999999999999"
                         and parsed.issuer_identification != tenant.ruc
-                        and item.status == "PENDING"
                     ):
                         item.failure_reason = RECEIVER_MISMATCH
-                    if item.status != "PENDING":
-                        continue
                     await load_errors.record_best_effort(
                         session,
                         _context(job),

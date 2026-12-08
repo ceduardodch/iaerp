@@ -22,7 +22,12 @@ from tests.test_billing_api import TENANT_A, TENANT_B
 from tests.test_billing_api import token_for as scoped_token
 from tests.test_tax_bulk import auth, fixture_file, token_for
 from tests.test_tax_bulk import stored_objects as stored_objects  # noqa: F401
-from tests.test_tax_xml_recovery import FakeSRIClient, _authorized_xml, _seed_preliminary
+from tests.test_tax_xml_recovery import (
+    FakeSRIClient,
+    _authorized_xml,
+    _seed_preliminary,
+    advance_past_deferred_retry,
+)
 
 CANARY = "PRIVATE_XML_TOKEN_" + "8" * 49
 
@@ -168,6 +173,10 @@ async def test_errors_require_read_permission_and_never_cross_tenants(client):
     assert (
         await client.get("/api/v1/tax/load-errors", headers=auth(reader), params={"offset": -1})
     ).status_code == 422
+    naive = await client.get(
+        "/api/v1/tax/load-errors", headers=auth(reader), params={"since": "2026-12-08T00:00:00"}
+    )
+    assert naive.status_code == 422
     future = datetime.now(UTC) + timedelta(days=1)
     assert (
         await client.get(
@@ -294,7 +303,7 @@ async def test_recovery_keeps_specific_cause_and_filters_by_job(client, caplog, 
     ).json() == []
 
 
-async def test_timeout_exhausts_only_its_item_after_three_attempts(client, monkeypatch, caplog):
+async def test_timeout_exhausts_only_its_item_after_delayed_retry(client, monkeypatch, caplog):
     token, period, document, key, job = await start_recovery(client)
 
     class Client(FakeSRIClient):
@@ -306,11 +315,13 @@ async def test_timeout_exhausts_only_its_item_after_three_attempts(client, monke
 
     monkeypatch.setattr(worker.asyncio, "sleep", no_sleep)
     await worker.run_recovery_job(job, sri_client=Client(b""))
+    advance_past_deferred_retry(monkeypatch)
+    await worker.run_recovery_job(job, sri_client=Client(b""))
     errors = (
         await client.get("/api/v1/tax/load-errors", headers=auth(token), params={"jobId": str(job)})
     ).json()
-    assert len(errors) == 3
-    assert {r["attempt"] for r in errors} == {1, 2, 3}
+    assert len(errors) == 6
+    assert {r["attempt"] for r in errors} == {1, 2, 3, 4, 5, 6}
     assert {r["errorCode"] for r in errors} == {"SRI_TIMEOUT"}
     async with SessionFactory() as session:
         item = await session.scalar(
@@ -436,6 +447,8 @@ async def test_diagnostic_connection_failure_keeps_timeout_cause_and_finishes_it
 
     monkeypatch.setattr(load_errors, "SessionFactory", unavailable_diagnostics)
     monkeypatch.setattr(worker.asyncio, "sleep", no_sleep)
+    await worker.run_recovery_job(job, sri_client=Client(b""))
+    advance_past_deferred_retry(monkeypatch)
     await worker.run_recovery_job(job, sri_client=Client(b""))
     assert "SRI_TIMEOUT" in caplog.text
     assert CANARY not in caplog.text
