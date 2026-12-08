@@ -1,62 +1,74 @@
 import * as Sentry from '@sentry/browser'
 
-import { getLastCorrelationId } from './api'
+import { getLastCorrelationId, postClientError } from './api'
 
 export type FrontendErrorSource = 'window.onerror' | 'unhandledrejection' | 'error-boundary'
-
+type ErrorKind = 'Error' | 'TypeError' | 'RangeError' | 'ReferenceError' | 'SyntaxError' | 'UnknownError'
 export type FrontendErrorReport = {
+  eventId: string
   source: FrontendErrorSource
+  kind: ErrorKind
   message: string
-  stack?: string
-  componentStack?: string
   correlationId: string | null
 }
 
-// Pendiente 9 de docs/OBSERVABILIDAD_PENDIENTES.md: espejo de
-// `IAERP_ERROR_DSN` en backend. Vacío (default) = desactivado, sin cambiar
-// el comportamiento. `VITE_` es el prefijo que Vite expone al bundle del
-// navegador (ver `VITE_API_URL` en api.ts).
 const errorDsn = import.meta.env.VITE_ERROR_DSN
-// No hay una fuente de versión de app compartida con el backend (que fija
-// `APP_VERSION` en `app/main.py`); se deja un release fijo, igual de simple.
-const FRONTEND_RELEASE = 'iaerp-frontend@0.0.0'
-
 let sentryInitialized = false
+let windowStartedAt = 0
+let reportsInWindow = 0
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function ensureSentryInitialized(): void {
-  if (sentryInitialized || !errorDsn) return
-  Sentry.init({ dsn: errorDsn, environment: import.meta.env.MODE, release: FRONTEND_RELEASE })
-  sentryInitialized = true
+function errorKind(error: unknown): ErrorKind {
+  // Do not read a custom name/message/stack: they can contain private data.
+  if (error instanceof TypeError) return 'TypeError'
+  if (error instanceof RangeError) return 'RangeError'
+  if (error instanceof ReferenceError) return 'ReferenceError'
+  if (error instanceof SyntaxError) return 'SyntaxError'
+  return error instanceof Error ? 'Error' : 'UnknownError'
 }
 
-/**
- * Punto único de captura de errores de frontend (pendiente 7 de
- * `docs/OBSERVABILIDAD_PENDIENTES.md`). Adjunta el correlation ID de la
- * última request al backend para poder cruzarlo con los logs estructurados
- * y el evento de Sentry/GlitchTip del handler global (`app/main.py`).
- *
- * No se etiqueta con el tenant: a diferencia del backend, el frontend nunca
- * decodifica el JWT (es opaco, solo se usa vía `getToken()`), así que no hay
- * un valor de tenant confiable para taguear sin agregar esa decodificación
- * solo para esto. El correlation_id ya permite cruzar este evento con el del
- * backend, que sí lleva el tenant pseudonimizado.
- */
-export function reportFrontendError(error: Error, source: FrontendErrorSource, componentStack?: string): void {
+/** Only catalogued metadata leaves this function, even for console/Sentry. */
+export function reportFrontendError(error: unknown, source: FrontendErrorSource, _componentStack?: string): void {
+  const now = Date.now()
+  if (now - windowStartedAt >= 60_000) {
+    windowStartedAt = now
+    reportsInWindow = 0
+  }
+  if (reportsInWindow >= 10) return
+  reportsInWindow += 1
+  const lastCorrelation = getLastCorrelationId()
   const report: FrontendErrorReport = {
+    eventId: crypto.randomUUID(),
     source,
-    message: error.message,
-    stack: error.stack,
-    componentStack,
-    correlationId: getLastCorrelationId(),
+    kind: errorKind(error),
+    message: 'La interfaz encontró un error.',
+    correlationId: lastCorrelation && uuid.test(lastCorrelation) ? lastCorrelation : null,
   }
   console.error('[frontend-error]', JSON.stringify(report))
+  const { message: _message, ...payload } = report
+  void postClientError(payload)
 
   if (!errorDsn) return
-  ensureSentryInitialized()
-  Sentry.withScope((scope) => {
-    scope.setTag('source', source)
-    if (report.correlationId) scope.setTag('correlation_id', report.correlationId)
-    if (componentStack) scope.setContext('react', { componentStack })
-    Sentry.captureException(error)
-  })
+  try {
+    if (!sentryInitialized) {
+      Sentry.init({
+        dsn: errorDsn,
+        environment: import.meta.env.MODE,
+        release: 'iaerp-frontend@0.0.0',
+        defaultIntegrations: false,
+        sendDefaultPii: false,
+        beforeSend: (event) => ({
+          type: undefined,
+          event_id: event.event_id,
+          level: 'error',
+          message: 'La interfaz encontró un error.',
+          tags: event.tags,
+        }),
+      })
+      sentryInitialized = true
+    }
+    Sentry.captureEvent({ level: 'error', message: report.message, tags: { source: report.source, kind: report.kind, correlation_id: report.correlationId ?? '' } })
+  } catch {
+    // Optional tracking cannot disrupt the screen or recursively report itself.
+  }
 }

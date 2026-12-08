@@ -66,7 +66,7 @@ from app.services import (
     receivables,
     regulatory,
 )
-from app.services.tax import monthly_summary, received_reports, xml_recovery
+from app.services.tax import load_errors, monthly_summary, received_reports, xml_recovery
 from app.services.unit_of_work import append_audit, execute_idempotent
 
 settings = get_settings()
@@ -555,7 +555,9 @@ async def tax_process_received_reports(
                 skipped=result.skipped,
                 preliminary=result.preliminary,
                 recovery_job=TaxXmlRecoveryJobRead.model_validate(
-                    xml_recovery.job_read_payload(result.recovery_job, items=[])
+                    await xml_recovery.job_read_payload(
+                        session, context, result.recovery_job, items=[]
+                    )
                 ),
             )
             return (
@@ -563,26 +565,29 @@ async def tax_process_received_reports(
                 response.model_dump(mode="json", by_alias=True),
             )
 
-        payload = await execute_idempotent(
-            session,
-            context=context,
-            operation="tax.received_reports.process",
-            idempotency_key=idempotencyKey,
-            request_payload={
-                "evidenceIds": [str(item) for item in evidenceIds],
-                "reportYear": reportYear,
-                "reportMonth": reportMonth,
-            },
-            action="tax.received_reports.processed",
-            entity_type="tax_xml_recovery_job",
-            event_type=xml_recovery.RECOVERY_REQUESTED_EVENT,
-            callback=run,
-            audit_details={
-                "report_year": reportYear,
-                "report_month": reportMonth,
-                "evidence_count": len(evidenceIds),
-            },
-        )
+        async with load_errors.capture_errors(
+            session, context, source="RECEIVED_REPORTS", stage="ingest",
+        ):
+            payload = await execute_idempotent(
+                session,
+                context=context,
+                operation="tax.received_reports.process",
+                idempotency_key=idempotencyKey,
+                request_payload={
+                    "evidenceIds": [str(item) for item in evidenceIds],
+                    "reportYear": reportYear,
+                    "reportMonth": reportMonth,
+                },
+                action="tax.received_reports.processed",
+                entity_type="tax_xml_recovery_job",
+                event_type=xml_recovery.RECOVERY_REQUESTED_EVENT,
+                callback=run,
+                audit_details={
+                    "report_year": reportYear,
+                    "report_month": reportMonth,
+                    "evidence_count": len(evidenceIds),
+                },
+            )
         return ReceivedReportsProcessRead.model_validate(payload)
     except HTTPException as exc:
         raise ToolError(exc.detail if isinstance(exc.detail, str) else str(exc.detail)) from exc

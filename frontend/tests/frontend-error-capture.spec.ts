@@ -10,7 +10,7 @@ import { navigateToSection } from './navigation'
  * correlation ID de la última respuesta del backend (`src/errorReporting.ts`).
  */
 
-const KNOWN_CORRELATION_ID = 'corr-frontend-error-test'
+const KNOWN_CORRELATION_ID = '11111111-2222-4333-8444-555555555555'
 
 async function mockApp(page: Page) {
   // Red de seguridad: cualquier ruta de API que no esté mockeada abajo debe
@@ -72,7 +72,8 @@ test('reporta con el correlation ID un error no capturado de script (window.oner
 
   await expect.poll(() => reports.length).toBeGreaterThan(0)
   expect(reports[0]).toContain('"source":"window.onerror"')
-  expect(reports[0]).toContain('"message":"Boom onerror"')
+  expect(reports[0]).toContain('"message":"La interfaz encontró un error."')
+  expect(reports[0]).not.toContain('Boom onerror')
   expect(reports[0]).toContain(`"correlationId":"${KNOWN_CORRELATION_ID}"`)
 })
 
@@ -87,7 +88,8 @@ test('reporta con el correlation ID una promesa rechazada sin manejar (unhandled
 
   await expect.poll(() => reports.length).toBeGreaterThan(0)
   expect(reports[0]).toContain('"source":"unhandledrejection"')
-  expect(reports[0]).toContain('"message":"Boom rejection"')
+  expect(reports[0]).toContain('"message":"La interfaz encontró un error."')
+  expect(reports[0]).not.toContain('Boom rejection')
   expect(reports[0]).toContain(`"correlationId":"${KNOWN_CORRELATION_ID}"`)
 })
 
@@ -143,4 +145,68 @@ test('sin VITE_ERROR_DSN no sale ninguna llamada a un backend de error tracking 
   await page.waitForTimeout(200)
 
   expect(externalRequests).toEqual([])
+})
+
+test('envía sólo metadatos permitidos, sin mensajes, stack ni datos privados', async ({ page }) => {
+  await mockApp(page)
+  const reports = collectFrontendErrorReports(page)
+  const posted: Array<Record<string, unknown>> = []
+  await page.route('**/api/v1/ops/client-errors', async (route) => {
+    posted.push(route.request().postDataJSON() as Record<string, unknown>)
+    await route.fulfill({ status: 202, json: { accepted: true } })
+  })
+  await login(page)
+  await page.evaluate(() => {
+    const error = new TypeError('private-token=CANARY-SECRET customer@example.test <xml>private</xml>')
+    error.stack = 'https://private.example.test/?access_token=CANARY-SECRET'
+    window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }))
+  })
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0]).toEqual({ eventId: expect.any(String), source: 'window.onerror', kind: 'TypeError', correlationId: KNOWN_CORRELATION_ID })
+  expect(posted[0].eventId).toMatch(/^[0-9a-f-]{36}$/)
+  expect(JSON.stringify(posted)).not.toMatch(/CANARY|private|example|stack|message/)
+  expect(reports[0]).not.toMatch(/CANARY|private|example|stack/)
+})
+
+test('un error al enviar el reporte no crea un bucle y limita una ráfaga', async ({ page }) => {
+  await mockApp(page)
+  let posts = 0
+  await page.route('**/api/v1/ops/client-errors', route => {
+    posts += 1
+    return route.abort('failed')
+  })
+  await login(page)
+  await page.evaluate(() => {
+    for (let index = 0; index < 25; index += 1) {
+      window.dispatchEvent(new ErrorEvent('error', { error: new Error(`Synthetic ${index}`) }))
+    }
+  })
+  await expect.poll(() => posts).toBe(10)
+  await page.waitForTimeout(300)
+  expect(posts).toBe(10)
+})
+
+test('omite una correlación no válida y nunca serializa un motivo no Error', async ({ page }) => {
+  await mockApp(page)
+  await page.route('**/api/v1/context', route => route.fulfill({ headers: { 'X-Correlation-Id': 'private@example.test' }, json: { tenantId: '11111111-1111-4111-8111-111111111111', ruc: '1799999999001', name: 'IAERP Demo', roles: ['owner'], scopes: ['context:read'], automationWritesEnabled: false, defaultPaymentTermsDays: 30 } }))
+  const posted: Array<Record<string, unknown>> = []
+  await page.route('**/api/v1/ops/client-errors', route => {
+    posted.push(route.request().postDataJSON() as Record<string, unknown>)
+    return route.fulfill({ status: 202, json: { accepted: true } })
+  })
+  await login(page)
+  // Exercise the real reporter with an object whose string conversion throws.
+  await page.evaluate(async () => {
+    // @ts-expect-error Vite serves the source module for this development test.
+    const api = await import('/src/api.ts')
+    const value = { toString() { throw new Error('CANARY-NO-SERIALIZE') } }
+    // @ts-expect-error Vite serves the source module for this development test.
+    const { reportFrontendError } = await import('/src/errorReporting.ts')
+    await api.apiRequest('test-token', '/context')
+    reportFrontendError(value, 'unhandledrejection')
+  })
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0].kind).toBe('UnknownError')
+  expect(posted[0].correlationId).toBeNull()
+  expect(JSON.stringify(posted)).not.toContain('CANARY')
 })

@@ -220,6 +220,12 @@ class TaxXmlRecoveryItem(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin,
             name="tax_xml_recovery_item_status_valid",
         ),
         Index(
+            "ix_tax_xml_recovery_items_receiver",
+            "tenant_id",
+            "fiscal_document_id",
+            "failure_reason",
+        ),
+        Index(
             "ix_tax_xml_recovery_items_job_status",
             "tenant_id",
             "job_id",
@@ -230,6 +236,7 @@ class TaxXmlRecoveryItem(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin,
     job_id: Mapped[uuid.UUID]
     fiscal_document_id: Mapped[uuid.UUID]
     status: Mapped[str] = mapped_column(String(20), default="PENDING")
+    failure_reason: Mapped[str | None] = mapped_column(String(32))
 
 
 class FiscalDocument(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin, Base):

@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.db.session import SessionFactory
 from app.models.tax import FiscalDocument, TaxPeriod
+from tests.fixtures.sri_documents import received_by_tenant_a
 from tests.test_billing_api import TENANT_B
 from tests.test_billing_api import token_for as tenant_token
 from tests.test_tax_iva import FIXTURES, find_period, token_for, upload_and_ingest
@@ -177,7 +178,9 @@ async def test_issued_liquidation_no_sales_or_credit_and_external_iva_acknowledg
 async def test_731_uses_issued_authorized_iva_retention_once(client, stored_objects):
     token = await token_for(client)
     received = (FIXTURES / "retencion_recibida_autorizada.xml").read_text()
-    await upload_and_ingest(client, token, "recibida.xml", content=received.encode())
+    await upload_and_ingest(
+        client, token, "recibida.xml", content=received_by_tenant_a(received.encode())
+    )
     issued = (
         received.replace("0666666666001", "1799999999001")
         .replace("1011202501066666666600120010010000000461234567818", "7" * 49)

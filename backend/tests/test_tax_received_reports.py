@@ -297,12 +297,20 @@ async def test_process_received_reports_rejects_rows_for_another_tenant(
     stored_objects,
 ) -> None:
     token = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
-    evidence_id = await _upload(
-        client,
-        token,
-        "tenant-errado.txt",
-        _report(receiver_identification="1799999999002"),
+    foreign_report = _report(receiver_identification="1799999999002")
+    response = await client.post(
+        "/api/v1/tax/evidence",
+        headers=auth(token, "reject-foreign-report-0001"),
+        files={"file": ("tenant-errado.txt", foreign_report, "text/plain")},
+        data={"origin": "PORTAL_SRI"},
     )
+    assert response.status_code == 422
+    assert "RUC activo" in response.json()["detail"]
+    assert not stored_objects
+
+    # Un listado ya guardado antes del control de carga también se rechaza al procesar.
+    evidence_id = await _upload(client, token, "historico.txt", _report())
+    stored_objects[next(iter(stored_objects))] = foreign_report
     response = await client.post(
         "/api/v1/tax/received-reports/process",
         headers=auth(token, "received-reports-wrong-tenant"),

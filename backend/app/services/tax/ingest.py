@@ -30,8 +30,15 @@ from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument, FiscalDocumentTax, FiscalRetention, TaxEvidence
 from app.services import storage
 from app.services.tax import periods as periods_service
-from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
-from app.services.tax.txt_import import ParsedTxtRow, parse_received_txt
+from app.services.tax import xml_recovery
+from app.services.tax.identification import document_direction
+from app.services.tax.sri_xml import ParsedDocument, authorized_parties, parse_authorized_document
+from app.services.tax.txt_import import (
+    MAX_ROWS_PER_REPORT,
+    ParsedTxtRow,
+    parse_received_txt,
+    row_matches_access_key,
+)
 
 # Entradas de ZIP que no son evidencia: metadatos que agrega macOS al comprimir
 # desde Finder. Ignorarlas evita procesar basura (y es el mismo motivo por el que
@@ -49,6 +56,18 @@ class IngestResult:
     skipped: int = 0
     preliminary: int = 0
     notes: list[str] = field(default_factory=list)
+    recovery_candidates: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
+
+    async def enqueue_listed_xml(self, session: AsyncSession, context: AuthContext) -> None:
+        queued = False
+        for period_id, document_ids in self.recovery_candidates.items():
+            job = await xml_recovery.enqueue_documents(
+                session, context, period_id=period_id, document_ids=document_ids
+            )
+            if job is not None:
+                queued = True
+        if queued:
+            self.notes.append("Se solicitó al SRI el XML de los comprobantes recibidos pendientes.")
 
 
 def normalize_sri_document_number(value: str | None) -> str | None:
@@ -206,11 +225,6 @@ async def _sync_related_notes(
             await payables.sync_fiscal_document(session, context, document=note)
 
 
-def _direction_for(document_identification: str, tenant_ruc: str) -> str:
-    """EMITIDO si el emisor es la propia entidad; RECIBIDO en caso contrario."""
-    return "EMITIDO" if document_identification == tenant_ruc else "RECIBIDO"
-
-
 def extract_xml_members(data: bytes) -> list[tuple[str, bytes]]:
     """XML contenidos en un ZIP, ignorando metadatos de macOS y carpetas."""
     try:
@@ -219,14 +233,35 @@ def extract_xml_members(data: bytes) -> list[tuple[str, bytes]]:
         raise HTTPException(status_code=422, detail="Invalid ZIP file") from exc
 
     members: list[tuple[str, bytes]] = []
-    for name in archive.namelist():
+    expanded_size = 0
+    for entry in archive.infolist():
+        name = entry.filename
         base = name.rsplit("/", 1)[-1]
         if name.endswith("/") or not base.lower().endswith(".xml"):
             continue
         if name.startswith(_IGNORED_ZIP_PREFIXES) or base.startswith("."):
             continue
-        members.append((name, archive.read(name)))
+        expanded_size += entry.file_size
+        if expanded_size > 25 * 1024 * 1024:
+            raise HTTPException(422, "Los XML descomprimidos superan 25 MB.")
+        members.append((name, archive.read(entry)))
     return members
+
+
+def validate_evidence_owner(file_type: str, data: bytes, tenant_ruc: str) -> None:
+    """Comprueba documentos SRI identificables incluso en la ruta de custodia sin ingesta."""
+    if file_type == "TXT":
+        header = data.partition(b"\n")[0]
+        if b"CLAVE_ACCESO" in header:
+            parse_received_txt(data, tenant_ruc=tenant_ruc)
+        return
+    if file_type == "ZIP":
+        for _, member in extract_xml_members(data):
+            validate_evidence_owner("XML", member, tenant_ruc)
+        return
+    parties = authorized_parties(data)
+    if parties is not None:
+        document_direction(*parties, tenant_ruc)
 
 
 async def upsert_parsed_document(
@@ -239,6 +274,9 @@ async def upsert_parsed_document(
     sales_document_id: uuid.UUID | None = None,
 ) -> tuple[FiscalDocument, bool]:
     """Crea o actualiza el comprobante y su detalle. Devuelve ``(doc, creado)``."""
+    direction = document_direction(
+        parsed.issuer_identification, parsed.receiver_identification, tenant_ruc
+    )
     period = await periods_service.get_or_create_period(
         session,
         context,
@@ -273,9 +311,9 @@ async def upsert_parsed_document(
         access_key=parsed.access_key,
     )
 
-    counterparty_is_issuer = _direction_for(parsed.issuer_identification, tenant_ruc) == "RECIBIDO"
+    counterparty_is_issuer = direction == "RECIBIDO"
     document.tax_period_id = period.id
-    document.direction = _direction_for(parsed.issuer_identification, tenant_ruc)
+    document.direction = direction
     document.doc_type = parsed.doc_type
     document.authorization_number = parsed.authorization_number
     document.authorized_at = parsed.authorized_at
@@ -370,12 +408,15 @@ async def _upsert_txt_row(
     row: ParsedTxtRow,
     tenant_ruc: str,
     evidence_id: uuid.UUID | None,
-) -> tuple[bool, bool]:
-    """Crea el comprobante desde una fila del TXT. Devuelve ``(creado, omitido)``.
+) -> tuple[FiscalDocument, bool, bool]:
+    """Crea el comprobante desde una fila del TXT. Devuelve ``(documento, creado, omitido)``.
 
     Si el comprobante ya existe con detalle del XML, la fila del TXT se omite:
     el XML es mas confiable y no debe degradarse a preliminar.
     """
+    direction = document_direction(
+        row.issuer_identification, row.receiver_identification, tenant_ruc
+    )
     existing = await session.scalar(
         select(FiscalDocument).where(
             FiscalDocument.tenant_id == context.tenant_id,
@@ -383,7 +424,7 @@ async def _upsert_txt_row(
         )
     )
     if existing is not None and not existing.is_preliminary:
-        return False, True
+        return existing, False, True
 
     period = await periods_service.get_or_create_period(
         session,
@@ -398,9 +439,9 @@ async def _upsert_txt_row(
         tenant_id=context.tenant_id,
         access_key=row.access_key,
     )
-    counterparty_is_issuer = _direction_for(row.issuer_identification, tenant_ruc) == "RECIBIDO"
+    counterparty_is_issuer = direction == "RECIBIDO"
     document.tax_period_id = period.id
-    document.direction = _direction_for(row.issuer_identification, tenant_ruc)
+    document.direction = direction
     document.doc_type = row.doc_type
     document.authorization_number = row.access_key
     document.issue_date = row.issue_date
@@ -434,7 +475,7 @@ async def _upsert_txt_row(
     await _ensure_purchase_support_is_active(session, context, document=document)
     await payables.sync_fiscal_document(session, context, document=document)
     await _sync_related_notes(session, context, source=document)
-    return created, False
+    return document, created, False
 
 
 async def ingest_evidence(
@@ -490,8 +531,14 @@ async def ingest_evidence(
             result.updated += 1
 
     if evidence.file_type == "TXT":
-        for row in parse_received_txt(data):
-            created, skipped = await _upsert_txt_row(
+        rows = parse_received_txt(data, tenant_ruc=tenant_ruc)
+        allow_recovery = len(rows) <= MAX_ROWS_PER_REPORT
+        if not allow_recovery:
+            result.notes.append(
+                f"La recuperación automática admite hasta {MAX_ROWS_PER_REPORT} filas por listado."
+            )
+        for row in rows:
+            document, created, skipped = await _upsert_txt_row(
                 session,
                 context,
                 row=row,
@@ -506,6 +553,14 @@ async def ingest_evidence(
             else:
                 result.updated += 1
             if row.is_preliminary:
+                if (
+                    allow_recovery
+                    and document.direction == "RECIBIDO"
+                    and row_matches_access_key(row)
+                ):
+                    assert document.tax_period_id is not None
+                    ids = result.recovery_candidates.setdefault(document.tax_period_id, set())
+                    ids.add(document.id)
                 result.preliminary += 1
                 if row.preliminary_reason and row.preliminary_reason not in result.notes:
                     result.notes.append(row.preliminary_reason)

@@ -115,6 +115,9 @@ const PurchasesPage = lazy(() =>
 const PayrollPage = lazy(() =>
   import('./components/payroll').then((module) => ({ default: module.PayrollPage })),
 )
+// Historial de soporte: se carga al abrir su sección.
+const SystemErrorsPage = lazy(() => import('./components/operations/SystemErrorsPage'))
+
 // Avisos es configuración que se visita poco frente al arranque normal: mismo criterio de code-splitting.
 const NotificationsPage = lazy(() =>
   import('./components/notifications').then((module) => ({ default: module.NotificationsPage })),
@@ -5137,6 +5140,13 @@ function Workspace() {
             </Suspense>
           </ErrorBoundary>
         ) : null}
+        {section === 'errors' ? (
+          <ErrorBoundary label="Errores">
+            <Suspense fallback={<SectionLoadingSkeleton label="Cargando errores…" />}>
+              <SystemErrorsPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} canRead={contextQuery.data.scopes.includes('operations:read')} />
+            </Suspense>
+          </ErrorBoundary>
+        ) : null}
         {section === 'notifications' ? (
           <ErrorBoundary label="Avisos">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando avisos…" />}>
@@ -5179,7 +5189,7 @@ function Workspace() {
         {section === 'tax' ? (
           <ErrorBoundary label="el módulo tributario">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando Tributario…" />}>
-              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} initialTab={taxInitialTab} />
+              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} canWrite={contextQuery.data.scopes.includes('tax:write')} initialTab={taxInitialTab} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
@@ -5191,6 +5201,10 @@ function Workspace() {
 
 export default function App() {
   const auth = useAuth()
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    if (!auth.authenticated) queryClient.clear()
+  }, [auth.authenticated, queryClient])
   if (auth.loading) return <LoadingScreen />
   if (auth.authenticated) return <Workspace />
   return auth.mode === 'dev' ? <DevLogin /> : <OidcLogin />

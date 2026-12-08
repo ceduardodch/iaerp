@@ -17,6 +17,7 @@ from app.schemas.tax_monthly_summary import (
     TaxSummaryMonth,
 )
 from app.services.regulatory_month import latest_iva_filings
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.due_dates import declaration_month
 from app.services.tax.external_purchases import external_payment_details
 from app.services.tax.iva import compute_iva
@@ -84,6 +85,7 @@ async def read_monthly_summary(
         )
         .where(
             FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
             FiscalDocument.tax_period_id.in_(period_ids),
             FiscalDocument.doc_type.in_(("FACTURA", "NOTA_DEBITO", "NOTA_CREDITO", "LIQUIDACION")),
             FiscalDocument.cancelled_at.is_(None),

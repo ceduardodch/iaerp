@@ -9,6 +9,7 @@ timestamp, correlation_id, tenant pseudonimizado, actor y el tipo de evento.
 import hashlib
 import json
 import logging
+import uuid
 
 import pytest_asyncio
 
@@ -47,13 +48,13 @@ async def test_unhandled_exception_returns_stable_500(client_allow_500, monkeypa
     token = await token_for(client_allow_500, "a@iaerp.local", TENANT_A, ["operations:read"])
     response = await client_allow_500.get(
         "/api/v1/ops/failures",
-        headers={**auth(token), "X-Correlation-Id": "corr-boom"},
+        headers={**auth(token), "X-Correlation-Id": "22d2582f-5043-48f9-bf1e-16c0a3378d2d"},
     )
 
     assert response.status_code == 500, response.text
     body = response.json()
     assert body["code"] == "internal_error"
-    assert body["correlationId"] == "corr-boom"
+    assert body["correlationId"] == "22d2582f-5043-48f9-bf1e-16c0a3378d2d"
 
 
 async def test_unhandled_exception_logs_structured_json(
@@ -65,30 +66,33 @@ async def test_unhandled_exception_logs_structured_json(
     monkeypatch.setattr(ops_failures, "list_failures", _boom)
 
     token = await token_for(client_allow_500, "a@iaerp.local", TENANT_A, ["operations:read"])
-    with caplog.at_level(logging.ERROR, logger="app.main"):
+    with caplog.at_level(logging.WARNING, logger="app.services.application_errors"):
         response = await client_allow_500.get(
             "/api/v1/ops/failures",
-            headers={**auth(token), "X-Correlation-Id": "corr-boom-log"},
+            headers={**auth(token), "X-Correlation-Id": "23d2582f-5043-48f9-bf1e-16c0a3378d2d"},
         )
 
     assert response.status_code == 500, response.text
-    [record] = [r for r in caplog.records if r.name == "app.main"]
+    [record] = [r for r in caplog.records if r.name == "app.services.application_errors"]
     payload = json.loads(record.message)
 
-    assert payload["correlation_id"] == "corr-boom-log"
-    assert payload["level"] == "error"
-    assert payload["event"] == "RuntimeError"
-    assert payload["path"] == "/api/v1/ops/failures"
-    assert payload["actor"] == str(USER_A)
+    assert payload["correlation_id"] == "23d2582f-5043-48f9-bf1e-16c0a3378d2d"
+    assert payload["level"] == "ERROR"
+    assert payload["event"] == "app.error"
+    assert payload["error_type"] == "RuntimeError"
+    assert payload["error_code"] == "API_UNEXPECTED"
+    assert payload["http_status"] == 500
+    uuid.UUID(payload["correlation_id"])
+    assert "path" not in payload
+    assert "actor" not in payload
+    assert "boom" not in record.message
     assert payload["tenant"] == hashlib.sha256(str(TENANT_A).encode()).hexdigest()[:12]
     # No debe filtrar el UUID crudo del tenant en el log.
     assert str(TENANT_A) not in payload["tenant"]
     assert "timestamp" in payload
 
 
-async def test_unhandled_exception_reports_to_error_tracking(
-    client_allow_500, monkeypatch
-) -> None:
+async def test_unhandled_exception_reports_to_error_tracking(client_allow_500, monkeypatch) -> None:
     """Pendiente 9: el handler global debe reenviar el fallo a
     ``capture_exception`` (Sentry/GlitchTip) con el mismo correlation_id,
     tenant pseudonimizado y actor que ya loguea en JSON.
@@ -109,12 +113,12 @@ async def test_unhandled_exception_reports_to_error_tracking(
     token = await token_for(client_allow_500, "a@iaerp.local", TENANT_A, ["operations:read"])
     response = await client_allow_500.get(
         "/api/v1/ops/failures",
-        headers={**auth(token), "X-Correlation-Id": "corr-sentry"},
+        headers={**auth(token), "X-Correlation-Id": "24d2582f-5043-48f9-bf1e-16c0a3378d2d"},
     )
 
     assert response.status_code == 500, response.text
     [call] = captured
     assert isinstance(call["exc"], RuntimeError)
-    assert call["correlation_id"] == "corr-sentry"
+    assert call["correlation_id"] == "24d2582f-5043-48f9-bf1e-16c0a3378d2d"
     assert call["tenant_hash"] == hashlib.sha256(str(TENANT_A).encode()).hexdigest()[:12]
     assert call["actor_id"] == str(USER_A)

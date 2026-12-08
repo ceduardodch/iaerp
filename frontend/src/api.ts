@@ -1267,6 +1267,29 @@ let tokenProvider: TokenProvider | null = null
 
 export function configureApiTokenProvider(provider: TokenProvider | null) {
   tokenProvider = provider
+  lastCorrelationId = null
+}
+
+/** Reporte autenticado sin reintentos por 401 ni redirecciones. */
+export async function postClientError(report: {
+  eventId: string
+  source: 'window.onerror' | 'unhandledrejection' | 'error-boundary'
+  kind: 'Error' | 'TypeError' | 'RangeError' | 'ReferenceError' | 'SyntaxError' | 'UnknownError'
+  correlationId: string | null
+}): Promise<void> {
+  if (!tokenProvider) return
+  try {
+    const token = await tokenProvider()
+    if (!token) return
+    await fetch(`${apiUrl}/ops/client-errors`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(5_000),
+    })
+  } catch {
+    // A failed diagnostic request must never generate another error report.
+  }
 }
 
 /** Correlation ID de la última respuesta del backend (`X-Correlation-Id`,
@@ -1382,7 +1405,8 @@ export type TaxXmlRecoveryJob = {
   recoveredCount: number
   unavailableCount: number
   failedCount: number
-  items: Array<{ documentId: string; status: 'PENDING' | 'RECOVERED' | 'UNAVAILABLE' | 'FAILED' }>
+  blockedReceiverCount?: number
+  items: Array<{ documentId: string; status: 'PENDING' | 'RECOVERED' | 'UNAVAILABLE' | 'FAILED'; failureReason?: string | null }>
   startedAt?: string | null
   completedAt?: string | null
 }

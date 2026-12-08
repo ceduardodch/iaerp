@@ -11,6 +11,163 @@ servers:
 security:
   - oauth2: []
 paths:
+  /ops/errors:
+    get:
+      tags:
+      - ops
+      summary: Consultar errores de la empresa
+      operationId: get_errors_api_v1_ops_errors_get
+      security:
+      - oauth2:
+        - operations:read
+      parameters:
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Since
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Until
+      - name: source
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - API
+            - WORKER
+            - FRONTEND
+            - IMPORT
+            type: string
+          - type: 'null'
+          title: Source
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 50
+          title: Limit
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 10000
+          minimum: 0
+          default: 0
+          title: Offset
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationErrorPage'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /ops/errors/export:
+    get:
+      tags:
+      - ops
+      summary: Descargar errores de la empresa
+      operationId: export_errors_api_v1_ops_errors_export_get
+      security:
+      - oauth2:
+        - operations:read
+      parameters:
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Since
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Until
+      - name: source
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - API
+            - WORKER
+            - FRONTEND
+            - IMPORT
+            type: string
+          - type: 'null'
+          title: Source
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationErrorExport'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /ops/client-errors:
+    post:
+      tags:
+      - ops
+      summary: Registrar un diagnóstico seguro de la interfaz
+      operationId: report_client_error_api_v1_ops_client_errors_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientErrorReport'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: boolean
+                type: object
+                title: Response Report Client Error Api V1 Ops Client Errors Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - oauth2:
+        - context:read
   /crm/integrations:
     get:
       operationId: getMailIntegrations
@@ -387,6 +544,55 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /tax/load-errors:
+    get:
+      operationId: listTaxLoadErrors
+      summary: Consultar o descargar causas seguras de errores de carga
+      security:
+        - oauth2: ["tax:read"]
+      parameters:
+        - name: since
+          in: query
+          schema: {type: string, format: date-time}
+        - name: jobId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: evidenceId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: periodId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: download
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        "200":
+          description: Errores de la empresa autenticada, del más reciente al más antiguo
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            Content-Disposition:
+              description: Presente cuando download=true
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaxLoadError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /tax/received-reports/preflight:
     post:
       operationId: preflightTaxReceivedReports
@@ -3153,6 +3359,166 @@ components:
         type: string
         format: uuid
   schemas:
+    ApplicationErrorRead:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        source:
+          type: string
+          enum:
+          - API
+          - WORKER
+          - FRONTEND
+          - IMPORT
+          title: Source
+        level:
+          type: string
+          enum:
+          - ERROR
+          - WARNING
+          title: Level
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+        errorType:
+          type: string
+          title: Errortype
+        correlationId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Correlationid
+        occurredAt:
+          type: string
+          format: date-time
+          title: Occurredat
+        requestMethod:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Requestmethod
+        route:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Route
+        statusCode:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Statuscode
+        attempts:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Attempts
+      type: object
+      required:
+      - id
+      - source
+      - level
+      - code
+      - message
+      - errorType
+      - correlationId
+      - occurredAt
+      title: ApplicationErrorRead
+    ApplicationErrorPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ApplicationErrorRead'
+          type: array
+          title: Items
+        hasMore:
+          type: boolean
+          title: Hasmore
+      type: object
+      required:
+      - items
+      - hasMore
+      title: ApplicationErrorPage
+    ApplicationErrorExport:
+      properties:
+        schemaVersion:
+          type: integer
+          title: Schemaversion
+          default: 1
+        generatedAt:
+          type: string
+          format: date-time
+          title: Generatedat
+        from:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From
+        to:
+          type: string
+          format: date-time
+          title: To
+        items:
+          items:
+            $ref: '#/components/schemas/ApplicationErrorRead'
+          type: array
+          title: Items
+        truncated:
+          type: boolean
+          title: Truncated
+        limit:
+          type: integer
+          title: Limit
+          default: 5000
+      type: object
+      required:
+      - generatedAt
+      - to
+      - items
+      - truncated
+      title: ApplicationErrorExport
+    ClientErrorReport:
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          title: Eventid
+        source:
+          type: string
+          enum:
+          - window.onerror
+          - unhandledrejection
+          - error-boundary
+          title: Source
+        kind:
+          type: string
+          enum:
+          - Error
+          - TypeError
+          - RangeError
+          - ReferenceError
+          - SyntaxError
+          - UnknownError
+          title: Kind
+        correlationId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Correlationid
+      additionalProperties: false
+      type: object
+      required:
+      - eventId
+      - source
+      - kind
+      title: ClientErrorReport
     CaseDelete:
       properties:
         kind:
@@ -4515,6 +4881,25 @@ components:
           type: integer
           minimum: 1
           maximum: 12
+    TaxLoadError:
+      type: object
+      additionalProperties: false
+      required: [id, source, stage, errorCode, message, errorType, correlationId, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string}
+        stage: {type: string}
+        errorCode: {type: string}
+        message: {type: string}
+        errorType: {type: string}
+        correlationId: {type: string, format: uuid}
+        httpStatus: {type: [integer, "null"]}
+        attempt: {type: [integer, "null"]}
+        evidenceId: {type: [string, "null"], format: uuid}
+        documentId: {type: [string, "null"], format: uuid}
+        periodId: {type: [string, "null"], format: uuid}
+        jobId: {type: [string, "null"], format: uuid}
+        createdAt: {type: string, format: date-time}
     TaxXmlRecoveryJobResult:
       type: object
       additionalProperties: false
@@ -4549,6 +4934,9 @@ components:
         unavailableCount:
           type: integer
           minimum: 0
+        blockedReceiverCount:
+          type: integer
+          minimum: 0
         failedCount:
           type: integer
           minimum: 0
@@ -4564,6 +4952,8 @@ components:
                 format: uuid
               status:
                 type: string
+              failureReason:
+                type: [string, "null"]
         startedAt:
           type: [string, "null"]
           format: date-time

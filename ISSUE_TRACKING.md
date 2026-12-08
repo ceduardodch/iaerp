@@ -1,5 +1,15 @@
 # Issue Tracking - Sesión por Sesión
 
+> 2026-12-08 · PR #128 amplía el diagnóstico fiscal al historial general:
+> API, procesos de fondo, interfaz, cargas, panel y descarga JSON por empresa.
+> Exportador por SSH verificado desde el chat; cuenta SRI sin ampliar permisos.
+> 34 pruebas nuevas PostgreSQL, cuatro regresiones aisladas, 92 de interfaz,
+> once del exportador, migraciones y contratos correctos; GO de seguridad y QA.
+> Reproceso bancario previo verificado por API y auditoría. Publicación y suite
+> completa ampliada pendientes. El usuario encargó la publicación al otro chat;
+> este chat deja el commit local alineado con release.
+> [Relevo](docs/validation/system-errors-handoff-20261208.md).
+
 > 2026-12-02 · Publicados Facturas/Compras anuales, Tributario en pestañas con
 > matriz del 104 y diferencias IAERP, y Expedientes con varios PDF y borrado de
 > contenedores vacíos. PR #122 y #123, aplicación `40ecf9d`. 1.223 pruebas backend

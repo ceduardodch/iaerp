@@ -1,0 +1,18 @@
+.system-error-code {
+  display: block;
+  margin-top: var(--space-1, 4px);
+  overflow-wrap: anywhere;
+}
+.system-error-detail {
+  display: grid;
+  gap: var(--space-1, 4px);
+  overflow-wrap: anywhere;
+}
+.system-errors-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3, 12px);
+  margin-top: var(--space-4, 16px);
+}

@@ -32,11 +32,11 @@ import httpx
 # La respuesta del SRI es XML NO confiable (viene de la red): se parsea con
 # defusedxml para evitar ataques XXE / billion-laughs (bandit B314). El Element
 # resultante es un xml.etree estándar, así que el resto del código no cambia.
+from defusedxml.common import DefusedXmlException  # type: ignore[import-untyped]
 from defusedxml.ElementTree import fromstring as _safe_fromstring  # type: ignore[import-untyped]
 
 from app.integrations.sri.protocol import (
     AuthorizationResult,
-    AuthorizationStatus,
     ReceptionResult,
 )
 
@@ -135,6 +135,10 @@ def _parse_authorization_date(raw: str | None) -> datetime | None:
         return None
 
 
+class SriAuthorizationResponseError(ValueError):
+    """La respuesta de la consulta de autorización no es un mensaje SOAP utilizable."""
+
+
 class SoapSRIClient:
     """``SRIClient`` real contra los web services SOAP del SRI."""
 
@@ -190,8 +194,14 @@ class SoapSRIClient:
 
     @staticmethod
     def _parse_authorization(xml_text: str) -> AuthorizationResult:
-        root = _safe_fromstring(xml_text)
-        autorizaciones = _iter_local(root, "autorizacion")
+        try:
+            root = _safe_fromstring(xml_text)
+        except (ET.ParseError, DefusedXmlException) as exc:
+            raise SriAuthorizationResponseError("Invalid authorization SOAP response") from exc
+        response = _iter_local(root, "RespuestaAutorizacionComprobante")
+        if len(response) != 1:
+            raise SriAuthorizationResponseError("Invalid authorization SOAP response")
+        autorizaciones = _iter_local(response[0], "autorizacion")
         if not autorizaciones:
             # Sin autorizaciones: el comprobante sigue en procesamiento.
             return AuthorizationResult(status="PENDING_AUTHORIZATION")
@@ -212,14 +222,16 @@ class SoapSRIClient:
                     autorizacion,
                     encoding="utf-8",
                     xml_declaration=True,
-                ),
+                )
+                if _direct_text(autorizacion, "comprobante")
+                else None,
             )
         if estado in {"EN PROCESO", "EN PROCESAMIENTO", "PPR", "PROCESAMIENTO"}:
             return AuthorizationResult(status="PENDING_AUTHORIZATION", messages=messages)
 
-        # NO AUTORIZADO / RECHAZADA / cualquier otro estado terminal negativo.
-        status: AuthorizationStatus = "NOT_AUTHORIZED"
-        return AuthorizationResult(status=status, messages=messages)
+        if estado in {"NO AUTORIZADO", "NO AUTORIZADA", "RECHAZADO", "RECHAZADA"}:
+            return AuthorizationResult(status="NOT_AUTHORIZED", messages=messages)
+        raise SriAuthorizationResponseError("Unknown SRI authorization state")
 
 
 __all__ = ["SoapSRIClient"]

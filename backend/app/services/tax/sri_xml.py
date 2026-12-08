@@ -407,6 +407,24 @@ def parse_receipt_element(
     )
 
 
+def authorized_parties(xml_bytes: bytes) -> tuple[str, str | None] | None:
+    """Lee la identidad aunque el desglose de impuestos todavía no sea compatible."""
+    try:
+        document, _, _ = open_authorization_envelope(xml_bytes)
+    except HTTPException:
+        return None
+    receiver_path = {
+        "factura": "infoFactura/identificacionComprador",
+        "notaCredito": "infoNotaCredito/identificacionComprador",
+        "notaDebito": "infoNotaDebito/identificacionComprador",
+        "liquidacionCompra": "infoLiquidacionCompra/identificacionProveedor",
+        "comprobanteRetencion": "infoCompRetencion/identificacionSujetoRetenido",
+    }.get(_local(document.tag))
+    if receiver_path is None:
+        return None
+    return _text(document, "infoTributaria/ruc") or "", _text(document, receiver_path)
+
+
 def parse_authorized_document(xml_bytes: bytes) -> ParsedDocument:
     """Lee un comprobante autorizado del SRI (factura, NC, ND, liquidacion o retencion)."""
     document, authorization_number, authorized_at = open_authorization_envelope(xml_bytes)

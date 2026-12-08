@@ -17,6 +17,7 @@ from app.models.payables import Payable
 from app.models.tax import FiscalDocument, FiscalDocumentTax, FiscalRetention, TaxPeriod
 from app.schemas.tax import PurchaseCancellationRead
 from app.services.tax.completeness import missing_tax_detail_document_ids
+from app.services.tax.document_scope import eligible_fiscal_document
 from app.services.tax.external_purchases import external_payment_details, external_review_reasons
 from app.services.tax.iva import compute_iva
 
@@ -185,6 +186,7 @@ async def classified_purchase_bases(
         await session.scalars(
             select(FiscalDocument).where(
                 FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.direction == "RECIBIDO",
                 FiscalDocument.cancelled_at.is_(None),
                 FiscalDocument.doc_type.in_(_PURCHASE_DOCUMENT_TYPES),
@@ -203,6 +205,7 @@ async def classified_purchase_bases(
             await session.scalars(
                 select(FiscalDocument).where(
                     FiscalDocument.tenant_id == context.tenant_id,
+                    eligible_fiscal_document(),
                     FiscalDocument.access_key.in_(source_keys),
                 )
             )
@@ -313,16 +316,21 @@ async def _annual_fiscal_snapshot(
         if declared_period_ids
         else []
     )
-    annual_operational_payables = list(
-        await session.scalars(
-            select(Payable).where(
-                Payable.tenant_id == context.tenant_id,
-                Payable.issue_date >= year_start,
-                Payable.issue_date < cutoff,
-                Payable.status != "VOID",
-            )
+    excluded_support = select(FiscalDocument.id).where(
+        FiscalDocument.tenant_id == Payable.tenant_id,
+        FiscalDocument.id == Payable.fiscal_document_id,
+        ~eligible_fiscal_document(),
+    ).exists()
+    payable_rows = (await session.execute(
+        select(Payable, excluded_support).where(
+            Payable.tenant_id == context.tenant_id,
+            Payable.issue_date >= year_start,
+            Payable.issue_date < cutoff,
+            Payable.status != "VOID",
         )
-    )
+    )).all()
+    annual_operational_payables = [payable for payable, excluded in payable_rows if not excluded]
+    excluded_payables_count = len(payable_rows) - len(annual_operational_payables)
     internal_real_expenses_total = sum(
         (
             payable.total
@@ -387,6 +395,7 @@ async def _annual_fiscal_snapshot(
             )
             .where(
                 FiscalRetention.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.direction == "RECIBIDO",
                 FiscalDocument.issue_date >= year_start,
                 FiscalDocument.issue_date < cutoff,
@@ -484,6 +493,11 @@ async def _annual_fiscal_snapshot(
         "depreciaciones ni otros ajustes contables.",
         estimate_reason,
     ]
+    if excluded_payables_count:
+        limitations.append(
+            f"Revisa {excluded_payables_count} cuenta(s) por pagar vinculada(s) a "
+            "comprobantes de otro receptor. Sus montos se excluyeron de este informe."
+        )
     if any(payable.foreign_digital_service for payable in annual_operational_payables):
         limitations.append(
             "El cálculo anual con documentos de IAERP requiere conciliar los servicios "
@@ -583,6 +597,7 @@ async def list_purchases(
     """Lista compras creadas desde evidencia recibida, con su desglose real."""
     query = select(FiscalDocument).where(
         FiscalDocument.tenant_id == context.tenant_id,
+        eligible_fiscal_document(),
         FiscalDocument.direction == "RECIBIDO",
         FiscalDocument.doc_type.in_(_PURCHASE_DOCUMENT_TYPES),
     )
@@ -796,6 +811,7 @@ async def dashboard_tax_report(
         await session.scalars(
             select(FiscalDocument).where(
                 FiscalDocument.tenant_id == context.tenant_id,
+                eligible_fiscal_document(),
                 FiscalDocument.tax_period_id == period.id,
                 FiscalDocument.cancelled_at.is_(None),
             )

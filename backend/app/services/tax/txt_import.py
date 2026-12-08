@@ -19,8 +19,11 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
+from app.services import access_key
+from app.services.tax.identification import document_direction
 from app.services.tax.sri_xml import parse_sri_date
 
+MAX_ROWS_PER_REPORT = 10_000
 MAX_TXT_BYTES = 10 * 1024 * 1024
 
 # Encabezados del export del portal -> nombre interno.
@@ -56,6 +59,7 @@ class ParsedTxtRow:
     """Fila del TXT ya normalizada."""
 
     doc_type: str
+    recognized_type: bool
     access_key: str
     issue_date: date
     issuer_identification: str
@@ -68,6 +72,31 @@ class ParsedTxtRow:
     modified_document: str | None
     is_preliminary: bool
     preliminary_reason: str | None
+
+
+_DOCUMENT_CODES = {
+    "FACTURA": "01",
+    "LIQUIDACION": "03",
+    "NOTA_CREDITO": "04",
+    "NOTA_DEBITO": "05",
+    "RETENCION": "07",
+}
+
+
+def row_matches_access_key(row: ParsedTxtRow) -> bool:
+    if not row.recognized_type or not access_key.verify_access_key(row.access_key):
+        return False
+    if row.access_key[:8] != row.issue_date.strftime("%d%m%Y"):
+        return False
+    if row.access_key[8:10] != _DOCUMENT_CODES.get(row.doc_type):
+        return False
+    if row.access_key[10:23] != row.issuer_identification:
+        return False
+    if row.series:
+        parts = row.series.split("-")
+        if len(parts) != 3 or row.access_key[24:39] != "".join(parts):
+            return False
+    return True
 
 
 def _normalize_label(value: str) -> str:
@@ -100,7 +129,7 @@ def _optional_decimal(value: str | None) -> Decimal | None:
         return None
 
 
-def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
+def parse_received_txt(data: bytes, *, tenant_ruc: str | None = None) -> list[ParsedTxtRow]:
     """Lee el listado de comprobantes recibidos/emitidos del portal."""
     if not data:
         raise HTTPException(status_code=422, detail="TXT file is empty")
@@ -121,6 +150,10 @@ def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
             internal: (raw.get(column) or "").strip()
             for column, internal in _COLUMNS.items()
         }
+        if tenant_ruc is not None and any(values.values()):
+            document_direction(
+                values["issuer_identification"], values["receiver_identification"], tenant_ruc
+            )
         access_key = values["access_key"]
         issue_date = parse_sri_date(values["issue_date"])
         if not access_key or issue_date is None:
@@ -129,6 +162,7 @@ def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
             continue
 
         doc_type = _DOCUMENT_TYPES.get(_normalize_label(values["document_label"]))
+        recognized_type = doc_type is not None
         subtotal = _optional_decimal(values["subtotal"])
         tax_total = _optional_decimal(values["tax_total"])
         total = _optional_decimal(values["total"])
@@ -165,6 +199,7 @@ def parse_received_txt(data: bytes) -> list[ParsedTxtRow]:
         rows.append(
             ParsedTxtRow(
                 doc_type=doc_type,
+                recognized_type=recognized_type,
                 access_key=access_key,
                 issue_date=issue_date,
                 issuer_identification=values["issuer_identification"],

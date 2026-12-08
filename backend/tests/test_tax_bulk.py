@@ -15,7 +15,8 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.db.session import SessionFactory
-from app.models.tax import FiscalDocument, FiscalRetention
+from app.models.platform import Tenant
+from app.models.tax import FiscalDocument, FiscalRetention, TaxEvidence
 from app.services.tax import evidence as evidence_service
 from app.services.tax import ingest as ingest_service
 
@@ -57,8 +58,9 @@ def auth(token: str, key: str | None = None) -> dict[str, str]:
     return headers
 
 
-def fixture_file(name: str) -> tuple[str, bytes, str]:
-    return (name, (FIXTURES / name).read_bytes(), "application/octet-stream")
+def fixture_file(name: str, *, receiver: bytes = b"1799999999001") -> tuple[str, bytes, str]:
+    data = (FIXTURES / name).read_bytes().replace(b"0777777777001", receiver)
+    return (name, data, "application/octet-stream")
 
 
 def legacy_retention_xml() -> bytes:
@@ -267,12 +269,8 @@ async def test_zip_is_expanded_into_its_receipts(client, stored_objects) -> None
     token = await token_for(client)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr(
-            "factura_a.xml", (FIXTURES / "factura_recibida_iva15.xml").read_bytes()
-        )
-        archive.writestr(
-            "factura_b.xml", (FIXTURES / "factura_recibida_autorizada.xml").read_bytes()
-        )
+        archive.writestr("factura_a.xml", fixture_file("factura_recibida_iva15.xml")[1])
+        archive.writestr("factura_b.xml", fixture_file("factura_recibida_autorizada.xml")[1])
         # Metadato que agrega macOS: no debe procesarse.
         archive.writestr("__MACOSX/._factura_a.xml", b"basura")
 
@@ -322,3 +320,68 @@ async def test_apply_requires_idempotency_key(client, stored_objects) -> None:
         data={"apply": "true"},
     )
     assert response.status_code == 422
+
+
+async def test_foreign_members_and_mixed_list_never_stored(client, stored_objects) -> None:
+    token = await token_for(client)
+    valid_invoice = fixture_file("factura_recibida_iva15.xml")[1]
+    foreign_invoice = fixture_file("factura_recibida_autorizada.xml", receiver=b"0990000000001")[1]
+    header, ours, theirs, *_ = fixture_file("recibidos_portal.txt")[1].splitlines()
+    mixed_listing = b"\n".join([header, ours, theirs.replace(b"1799999999001", b"0990000000001")])
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("local.xml", valid_invoice)
+        archive.writestr("ajeno.xml", foreign_invoice)
+    files = [
+        ("listado.txt", mixed_listing, "text/plain"),
+        ("mes.zip", buffer.getvalue(), "application/zip"),
+    ]
+
+    for apply in (False, True):
+        result = await post_bulk(client, token, [], apply=apply, extra_files=files)
+        assert result["errors"] == 2
+        assert result["periods"] == {"2025-11": 1}
+        assert result["created"] == int(apply)
+        items = {item["filename"]: item for item in result["items"]}
+        assert set(items) == {"local.xml", "ajeno.xml", "listado.txt"}
+        assert items["local.xml"]["status"] == "OK"
+        for name in ("ajeno.xml", "listado.txt"):
+            rejected = items[name]
+            assert rejected["status"] == "ERROR" and rejected["error"]
+            assert rejected["accessKey"] is None and rejected["counterpartyName"] is None
+        assert list(stored_objects.values()) == ([valid_invoice] if apply else [])
+    response = await client.get("/api/v1/tax/load-errors", headers=auth(token))
+    assert response.status_code == 200
+    errors = response.json()
+    assert len(errors) == 2
+    assert all(error["errorCode"] == "DOCUMENT_OWNERSHIP_UNVERIFIED" for error in errors)
+    assert all(error["stage"] == "parse" and error["evidenceId"] is None for error in errors)
+    async with SessionFactory() as session:
+        assert (await session.scalars(select(TaxEvidence.filename))).all() == ["local.xml"]
+
+
+async def test_own_cedula_allowed_but_foreign_retention_excluded_from_cartera(
+    client, stored_objects, monkeypatch
+) -> None:
+    async with SessionFactory() as session, session.begin():
+        tenant = await session.get(Tenant, TENANT_A)
+        tenant.ruc = "1712345675001"
+    token = await token_for(client)
+    name, valid, kind = fixture_file("factura_recibida_iva15.xml", receiver=b"1712345675")
+    foreign = fixture_file("retencion_recibida_autorizada.xml", receiver=b"0990000000001")
+
+    async def unexpected_batch(*args, **kwargs):
+        pytest.fail("Una retención ajena nunca debe pasar a cartera.")
+
+    monkeypatch.setattr("app.api.tax.receivables.import_retention_xml_batch", unexpected_batch)
+    response = await client.post(
+        "/api/v1/tax/evidence/bulk",
+        headers=auth(token, "mixed-ruc-cartera"),
+        files=[("files", (name, valid, kind)), ("files", foreign)],
+        data={"apply": "true", "applyRetentions": "true"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["created"] == 1 and body["errors"] == 1 and body["retentionsApplied"] == 0
+    assert body["items"][0]["direction"] == "RECIBIDO"
+    assert list(stored_objects.values()) == [valid]

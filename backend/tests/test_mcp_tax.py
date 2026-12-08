@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from app.db.session import SessionFactory
 from app.models.payables import Payable
 from app.models.tax import FiscalDocument, TaxPeriod
+from app.models.tax_load_errors import TaxLoadError
 from app.services import storage
 from app.services.tax import evidence as evidence_service
 from tests.conftest import TENANT_B
@@ -119,6 +120,13 @@ async def test_mcp_tax_rejects_report_from_another_month(client, stored_objects)
 
     assert result.isError is True
     assert "Every report row must match reportYear and reportMonth" in result.content[0].text
+
+    async with SessionFactory() as db:
+        [error] = list(await db.scalars(select(TaxLoadError)))
+        assert error.tenant_id == TENANT_A
+        assert error.source == "RECEIVED_REPORTS"
+        assert error.error_code == "REPORT_PERIOD_MISMATCH"
+        assert list(await db.scalars(select(FiscalDocument))) == []
 
 
 async def test_mcp_tax_contract_is_closed_and_rejects_tenant_override(client) -> None:

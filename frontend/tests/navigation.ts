@@ -14,6 +14,7 @@ const sectionGroups: Record<string, string> = {
   Empresa: 'Administración',
   Nómina: 'Administración',
   Avisos: 'Administración',
+  Errores: 'Administración',
 }
 
 /** Navega por la cabecera agrupada en desktop o por el panel lateral en móvil. */

@@ -105,7 +105,19 @@ async def test_ingest_applies_authorized_retention_and_reimport_does_not_duplica
         )
 
 
-@pytest.mark.parametrize("fault", ["subject", "issuer", "series", "excess", "voided"])
+async def test_retention_for_another_subject_cannot_be_ingested_or_settled(client):
+    async with SessionFactory() as session, session.begin():
+        debt, party, number = await setup_invoice(session)
+        payload = xml_for(party.identification_number, number, subject="1799999999002")
+        with pytest.raises(HTTPException) as rejection:
+            await ingest(session, payload)
+        assert rejection.value.status_code == 422
+        assert list(await session.scalars(select(FiscalDocument))) == []
+        assert await balance(session, debt) == Decimal("100.00")
+        assert list(await session.scalars(select(Movement))) == []
+
+
+@pytest.mark.parametrize("fault", ["issuer", "series", "excess", "voided"])
 async def test_commercial_conflict_preserves_fiscal_import_without_settlement(client, fault):
     async with SessionFactory() as session, session.begin():
         debt, party, number = await setup_invoice(session)
@@ -114,7 +126,6 @@ async def test_commercial_conflict_preserves_fiscal_import_without_settlement(cl
         payload = xml_for(
             "1790000000001" if fault == "issuer" else party.identification_number,
             "001001000000001" if fault == "series" else number,
-            subject="1799999999002" if fault == "subject" else RUC,
             amount="101.00" if fault == "excess" else "10.00",
         )
         document, created = await ingest(session, payload)

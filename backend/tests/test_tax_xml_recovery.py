@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import httpx
 import pytest
 from sqlalchemy import select, update
 
@@ -25,6 +26,7 @@ from app.models.tax import (
 from app.services import access_key
 from app.services.access_key import AccessKeyInput
 from app.services.tax import evidence as evidence_service
+from app.services.tax.xml_recovery import enqueue_documents
 from app.workers import tax_xml_recovery as recovery_worker
 from app.workers.outbox import OutboxMessage
 from app.workers.tax_xml_recovery import RecoveryAlreadyRunningError, run_recovery_job
@@ -527,6 +529,45 @@ async def test_recovery_completion_requeues_when_monthly_refresh_added_pending_i
     assert len(requeued_events) == 2
 
 
+async def test_new_listed_key_added_during_sri_request_is_drained_by_same_job(client):
+    period_id, initial_id, first_key = await _seed_preliminary()
+    token = await _token(client)
+    url = f"/api/v1/tax/periods/{period_id}/xml-recovery"
+    created = await client.post(url, headers=_auth(token, "recover-keys-arriving-mid-run"))
+    job_id = uuid.UUID(created.json()["id"])
+    next_key = _valid_key_for_sequence(19878)
+    calls = []
+
+    class Client(FakeSRIClient):
+        async def check_authorization(self, access_key):
+            calls.append(access_key)
+            if access_key == first_key:
+                async with SessionFactory.begin() as session:
+                    new = FiscalDocument(
+                        tenant_id=TENANT_A, tax_period_id=period_id, direction="RECIBIDO",
+                        doc_type="FACTURA", issue_date=date(2025, 11, 11),
+                        is_preliminary=True, access_key=next_key,
+                    )
+                    session.add(new)
+                    await session.flush()
+                    job = await session.get(TaxXmlRecoveryJob, job_id)
+                    joined = await enqueue_documents(
+                        session, recovery_worker._context(job), period_id=period_id,
+                        document_ids=[initial_id, new.id, new.id],
+                    )
+                    assert joined.id == job_id and joined.total_count == 2
+            return AuthorizationResult(status="NOT_AUTHORIZED")
+
+    sri_client = Client(b"")
+    await run_recovery_job(job_id, sri_client=sri_client)
+    partial = (await client.get(url, headers=_auth(token))).json()
+    assert partial["status"] == "QUEUED" and partial["processedCount"] == 1
+    await run_recovery_job(job_id, sri_client=sri_client)
+    done = (await client.get(url, headers=_auth(token))).json()
+    assert done["status"] == "COMPLETED" and done["processedCount"] == done["totalCount"] == 2
+    assert calls == [first_key, next_key]
+
+
 async def test_recovery_accepts_natural_person_cedula_for_tenant_ruc(
     client, monkeypatch
 ) -> None:
@@ -598,8 +639,36 @@ async def test_recovery_rejects_xml_for_another_tenant(client, monkeypatch) -> N
     )
     assert status.status_code == 200, status.text
     assert status.json()["items"] == [
-        {"documentId": str(document_id), "status": "FAILED"}
+        {"documentId": str(document_id), "status": "FAILED", "failureReason": "RECEIVER_MISMATCH"}
     ]
+    assert status.json()["blockedReceiverCount"] == 1
+    retry = await client.post(
+        f"/api/v1/tax/periods/{period_id}/xml-recovery",
+        headers=_auth(token, "recover-xml-after-mismatch"),
+    )
+    assert retry.status_code == 201
+    assert retry.json()["totalCount"] == 0
+    assert retry.json()["blockedReceiverCount"] == 1
+    latest = await client.get(f"/api/v1/tax/periods/{period_id}/xml-recovery", headers=_auth(token))
+    assert latest.json()["blockedReceiverCount"] == 1
+
+
+async def test_recovery_does_not_quarantine_unidentified_receiver(client):
+    period_id, document_id, key = await _seed_preliminary()
+    token = await _token(client)
+    url = f"/api/v1/tax/periods/{period_id}/xml-recovery"
+    created = await client.post(url, headers=_auth(token, "recovery-ambiguous-receiver1"))
+    await run_recovery_job(
+        uuid.UUID(created.json()["id"]),
+        sri_client=FakeSRIClient(_authorized_xml(key, receiver_ruc="9999999999999")),
+    )
+    status = (await client.get(url, headers=_auth(token))).json()
+    assert status["blockedReceiverCount"] == 0
+    assert status["items"] == [
+        {"documentId": str(document_id), "status": "FAILED", "failureReason": None}
+    ]
+    retry = await client.post(url, headers=_auth(token, "recovery-ambiguous-receiver2"))
+    assert retry.json()["totalCount"] == 1
 
 
 async def test_recovery_requires_write_scope_and_hides_jobs_from_other_tenants(client) -> None:
@@ -707,6 +776,75 @@ async def test_large_job_uses_normalized_items_without_a_thousand_document_cutof
             )
         )
     assert item_count == 1201
+
+
+async def test_exhausted_redirect_allows_other_invoice_to_recover_after_pending(
+    client, monkeypatch
+):
+    period_id, failed_document_id, unavailable_key = await _seed_preliminary()
+    good_key = _valid_key_for_sequence(19878)
+    async with SessionFactory.begin() as session:
+        good = FiscalDocument(
+            tenant_id=TENANT_A,
+            tax_period_id=period_id,
+            direction="RECIBIDO",
+            doc_type="FACTURA",
+            access_key=good_key,
+            issue_date=date(2025, 11, 11),
+            counterparty_identification=ISSUER_RUC,
+            is_preliminary=True,
+        )
+        session.add(good)
+        await session.flush()
+        good_document_id = good.id
+
+    async def upload(**kwargs):
+        assert kwargs["data"] == _authorized_xml(good_key)
+
+    monkeypatch.setattr(evidence_service.storage, "upload_private_object", upload)
+    monkeypatch.setattr(recovery_worker.asyncio, "sleep", lambda _: _noop())
+    calls = {unavailable_key: 0, good_key: 0}
+
+    class Client(FakeSRIClient):
+        async def check_authorization(self, access_key):
+            calls[access_key] += 1
+            if access_key == unavailable_key:
+                response = httpx.Response(
+                    302, request=httpx.Request("POST", "https://sri.invalid")
+                )
+                response.raise_for_status()
+            if calls[access_key] == 1:
+                return AuthorizationResult(status="PENDING_AUTHORIZATION")
+            if calls[access_key] == 2:
+                return AuthorizationResult(status="AUTHORIZED", authorized_xml=None)
+            return AuthorizationResult(
+                status="AUTHORIZED", authorized_xml=_authorized_xml(good_key)
+            )
+
+    token = await _token(client)
+    url = f"/api/v1/tax/periods/{period_id}/xml-recovery"
+    created = await client.post(
+        url, headers=_auth(token, "recover-after-redirect-0001")
+    )
+    await run_recovery_job(uuid.UUID(created.json()["id"]), sri_client=Client(b""))
+    status = (await client.get(url, headers=_auth(token))).json()
+    assert calls == {unavailable_key: 3, good_key: 3}
+    assert status["status"] == "COMPLETED"
+    assert (
+        status["failedCount"],
+        status["recoveredCount"],
+        status["processedCount"],
+    ) == (1, 1, 2)
+    assert status["items"] == [
+        {
+            "documentId": str(failed_document_id),
+            "status": "FAILED",
+            "failureReason": "SRI_REDIRECT",
+        }
+    ]
+    async with SessionFactory() as session:
+        doc = await session.get(FiscalDocument, good_document_id)
+        assert doc is not None and not doc.is_preliminary
 
 
 async def test_technical_failure_is_requeued_for_worker_retry(client, monkeypatch) -> None:

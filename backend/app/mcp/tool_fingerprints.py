@@ -14,7 +14,7 @@ EXPECTED_TOOL_FINGERPRINTS = {
         "109424ede1ba7e0d429a77b119ff2bd16104f002573648e37f32b4b9e6c940ef"  # pragma: allowlist secret
     ),
     "tax.process_received_reports": (
-        "cd1bf0660631bba901893e654253a231b813b85edcb23424c16341fde8c99b47"  # pragma: allowlist secret
+        "8542aea4708df053d0ee9d43bb0b99bafe9088f9b5fa992b268d9079aff4c806"  # pragma: allowlist secret
     ),
     "parties.search": "eaa06912c1ed4ce7bda1086bb3e18ff1eb526e27203d1e3bff928fdac0b357c7",  # pragma: allowlist secret
     "parties.create": "66912fd439261d0c521dcb397e05ea74dfc3bd8b9d764585a9acf8568c36f92a",  # pragma: allowlist secret

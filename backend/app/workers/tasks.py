@@ -1,11 +1,13 @@
 import asyncio
+import logging
 import uuid
 from collections.abc import Awaitable, Callable, Coroutine
 
-from celery.signals import worker_process_shutdown
+from celery.signals import task_failure, task_retry, worker_process_shutdown
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import engine
+from app.services import application_errors
 from app.services.mobile_collections import NATIVE_REMINDER_EVENT
 from app.services.social_campaigns import (
     CAMPAIGN_ACTIVATION_EVENT,
@@ -49,6 +51,33 @@ from app.workers.tax_xml_recovery import handle_recovery_requested
 # task y las conexiones del pool asyncpg quedarian atadas a un loop cerrado
 # ("attached to a different loop" intermitente en prefork).
 _loop: asyncio.AbstractEventLoop | None = None
+
+
+@task_failure.connect  # type: ignore[untyped-decorator]
+@task_retry.connect  # type: ignore[untyped-decorator]
+def _record_task_error(
+    exception: BaseException | None = None,
+    reason: BaseException | None = None,
+    kwargs: dict[str, object] | None = None,
+    request: object = None,
+    **_kwargs: object,
+) -> None:
+    """Observe retries/failures without touching Celery's acknowledgement policy."""
+    error = exception or getattr(reason, "exc", None) or reason
+    if not isinstance(error, BaseException):
+        return
+    arguments = kwargs or getattr(request, "kwargs", None) or {}
+    try:
+        event_id = uuid.UUID(str(arguments.get("event_id")))
+    except (ValueError, AttributeError):
+        event_id = None
+    try:
+        _run(application_errors.capture_worker(event_id, error))
+    except Exception:
+        try:
+            logging.getLogger(__name__).warning("worker_error_diagnostic_unavailable")
+        except Exception:
+            pass
 
 
 def _run[T](coroutine: Coroutine[object, object, T]) -> T:

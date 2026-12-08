@@ -13,8 +13,9 @@ from __future__ import annotations
 from datetime import datetime
 
 import httpx
+import pytest
 
-from app.integrations.sri.soap import SoapSRIClient
+from app.integrations.sri.soap import SoapSRIClient, SriAuthorizationResponseError
 
 
 def _client(response_xml: str) -> SoapSRIClient:
@@ -131,3 +132,36 @@ async def test_environment_selects_official_endpoints() -> None:
     assert "celcer.sri.gob.ec" in pruebas._reception_url
     assert "cel.sri.gob.ec" in produccion._reception_url
     assert "celcer" not in produccion._reception_url
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "",
+        "<html>Temporalmente no disponible</html>",
+        "<html><",
+        _AUTH_NO_AUTORIZADO.replace("NO AUTORIZADO", "ESTADO DESCONOCIDO"),
+    ],
+)
+async def test_unusable_authorization_response_is_a_transport_failure(payload):
+    with pytest.raises(SriAuthorizationResponseError):
+        await _client(payload).check_authorization("1234567890")
+
+
+async def test_authorized_without_embedded_xml_preserves_status_without_claiming_evidence():
+    incomplete = _AUTH_AUTORIZADO.replace("&lt;factura/&gt;", "")
+    result = await _client(incomplete).check_authorization("1234567890")
+    assert result.status == "AUTHORIZED" and result.authorized_xml is None
+
+
+async def test_redirect_cannot_forward_access_key_to_another_origin():
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.host)
+        return httpx.Response(302, headers={"Location": "https://other.invalid/auth"})
+
+    client = SoapSRIClient(environment="2", transport=httpx.MockTransport(respond))
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.check_authorization("1234567890")
+    assert calls == ["cel.sri.gob.ec"]
