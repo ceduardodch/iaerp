@@ -921,7 +921,7 @@ test('las pestañas de Compras se anuncian y se recorren con flechas', async ({ 
   await navigateToSection(page, 'Compras')
 
   const pestanas = page.getByRole('tab')
-  await expect(pestanas).toHaveCount(4)
+  await expect(pestanas).toHaveCount(5)
   await expect(page.getByRole('tab', { name: 'Compras' })).toHaveAttribute('aria-selected', 'true')
 
   // Las pestañas que se fueron ya no existen como destino.
@@ -931,6 +931,9 @@ test('las pestañas de Compras se anuncian y se recorren con flechas', async ({ 
 
   // Solo la pestaña activa entra en el orden de tabulación; las flechas mueven.
   await page.getByRole('tab', { name: 'Compras' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Por proveedor' })).toBeFocused()
+  await expect(page.getByRole('tab', { name: 'Por proveedor' })).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('ArrowRight')
   await expect(page.getByRole('tab', { name: 'Clasificar' })).toBeFocused()
   await expect(page.getByRole('tab', { name: 'Clasificar' })).toHaveAttribute('aria-selected', 'true')
@@ -1130,7 +1133,7 @@ test('Por proveedor ordena el neto de todas las páginas y respeta los filtros d
   expect(requests.some((r) => r.cursor === '100')).toBe(true)
   await groups.nth(0).click()
   await expect(panel.getByRole('row', { name: /Factura anulada/ })).toContainText('USD 0,00')
-  await page.getByLabel('Estado', { exact: true }).selectOption('OPEN')
+  await page.getByRole('combobox', { name: 'Estado', exact: true }).selectOption('OPEN')
   await expect(groups).toHaveCount(1)
   await expect(groups.first()).toContainText('Servicios Beta')
   await page.getByLabel('Buscar compra').fill('inexistente')
