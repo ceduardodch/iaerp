@@ -32,13 +32,13 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Literal
 from xml.etree.ElementTree import Element
 
 from defusedxml.ElementTree import fromstring as safe_fromstring  # type: ignore[import-untyped]
 from fastapi import HTTPException
-from sqlalchemy import Select, case, func, select, update
+from sqlalchemy import Select, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.selectable import Subquery
 
@@ -286,18 +286,72 @@ async def _active_retention_movements(
     receivable_id: uuid.UUID,
     authorization_number: str,
 ) -> list[Movement]:
-    return list(
+    from app.models.tax import FiscalDocument
+    from app.services.tax.receivable_retentions import REFERENCE_RECOGNIZED, _retention_number
+
+    # A proved legacy document-number alias remains immutable. Its audited
+    # binding must also protect the manual API against adding the canonical
+    # authorization again. Scope both the proof and every linked movement.
+    linked: dict[uuid.UUID, tuple[str, Decimal]] = {}
+    proofs = await session.scalars(
+        select(AuditEvent.details).where(
+            AuditEvent.tenant_id == tenant_id,
+            AuditEvent.entity_type == "receivable",
+            AuditEvent.entity_id == str(receivable_id),
+            AuditEvent.action == REFERENCE_RECOGNIZED,
+        )
+    )
+    for proof in proofs:
+        if proof.get("authorization_number") != authorization_number and (
+            _retention_number(authorization_number) is None
+            or proof.get("document_number") != _retention_number(authorization_number)
+        ):
+            continue
+        try:
+            document_id = uuid.UUID(proof["fiscal_document_id"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        document = await session.scalar(
+            select(FiscalDocument.id).where(
+                FiscalDocument.tenant_id == tenant_id,
+                FiscalDocument.id == document_id,
+                FiscalDocument.doc_type == "RETENCION",
+                FiscalDocument.direction == "RECIBIDO",
+                FiscalDocument.authorization_number == proof.get("authorization_number"),
+            )
+        )
+        if document is None:
+            continue
+        for movement_id in proof.get("movement_ids", []):
+            signature = proof.get("movement_signatures", {}).get(movement_id)
+            if not isinstance(signature, list) or len(signature) != 2:
+                continue
+            try:
+                linked[uuid.UUID(movement_id)] = (signature[0], Decimal(signature[1]))
+            except (ValueError, TypeError, InvalidOperation):
+                continue
+    rows = list(
         await session.scalars(
             select(Movement).where(
                 Movement.tenant_id == tenant_id,
                 Movement.receivable_id == receivable_id,
                 Movement.movement_type == "RETENTION",
-                Movement.support_reference.startswith(f"{authorization_number} |", autoescape=True),
+                or_(
+                    Movement.support_reference.startswith(
+                        f"{authorization_number} |", autoescape=True
+                    ),
+                    Movement.id.in_(linked),
+                ),
                 Movement.reversed_movement_id.is_(None),
                 Movement.id.not_in(_reversed_movement_ids(tenant_id)),
             )
         )
     )
+    return [
+        row
+        for row in rows
+        if row.id not in linked or _retention_movement_signature(row) == linked[row.id]
+    ]
 
 
 def _retention_movement_signature(movement: Movement) -> tuple[str, Decimal] | None:
