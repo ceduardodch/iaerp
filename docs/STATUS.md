@@ -7,20 +7,25 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Extracto bancario y retenciones históricas, 8 de diciembre, CI correcto; publicación en recuperación.**
+- **Extracto bancario y retenciones históricas, 8 de diciembre, publicado y verificado.**
   Corregida la identidad entre el número completo del comprobante manual y su
   autorización XML, conservando movimientos y referencias y auditando el vínculo.
-  El reemplazo bancario comprueba antes el saldo fiscal; una referencia en conflicto
-  queda para revisión y permite procesar otros cruces válidos. Pasaron 56 pruebas
-  dirigidas, con 14 nuevas, Ruff y mypy. Revisión independiente ERP/QA: 81
-  regresiones y 11 casos propios correctos, sin P0/P1. El escáner de secretos
-  pasó con la configuración fijada del repositorio. Suite completa y CI: 1.237
-  correctas y 30 omisiones previas. PR [125](https://github.com/ceduardodch/iaerp/pull/125)
-  integrado como `3e87936`. Coolify falló al descargar MinIO de Quay antes de
-  sustituir servicios; la aplicación anterior sigue saludable. En validación la
-  recuperación con la misma imagen cacheada, fijada por digest y política `never`.
-  Pendiente publicación por CI/Coolify y verificación de salud y código servido.
-  Diagnóstico productivo de sólo lectura, sin confirmar una conciliación real.
+  El reemplazo bancario comprueba antes el saldo fiscal; un conflicto queda para
+  revisión y permite procesar otros cruces válidos. PR
+  [125](https://github.com/ceduardodch/iaerp/pull/125) y recuperación en
+  [126](https://github.com/ceduardodch/iaerp/pull/126), main `181f6c5`.
+  Se conservaron los cambios de Expedientes tras coordinación humana. El conjunto
+  pasó 1.255 pruebas backend, 520 de interfaz y las revisiones de plataforma,
+  dominio y UI. Las 30 omisiones backend y cuatro de interfaz son previas;
+  inicio de sesión se comprueba en su job separado. Los nueve jobs del
+  [flujo de producción](https://github.com/ceduardodch/iaerp/actions/runs/48130062221)
+  terminaron correctos en el intento 2, tras repetir OIDC por un timeout de red.
+  Coolify `crzg4uhwdbgibij0anhicrp7` terminó correctamente. MinIO reutiliza el mismo
+  manifiesto verificado; esta configuración requiere que el artefacto exista
+  previamente en el nodo. API, web y procesos de fondo saludables. Código bancario,
+  contrato y paquete web nuevos verificados. El contraste de sólo lectura confirmó
+  hash XML, empresa, emisor, factura, comprobante único y dos retenciones exactas.
+  El agente no confirmó el extracto ni modificó movimientos financieros reales.
   [Evidencia](validation/bank-statement-20261208.md).
 
 - **Listados anuales, Tributario y Expedientes, 2 de diciembre, publicados.**

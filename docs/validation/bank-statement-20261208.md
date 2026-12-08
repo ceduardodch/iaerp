@@ -97,3 +97,38 @@ Límites de revisión: queda como P2 alinear el nombre accesible «Abrir página
 el texto visible «Ver pág.» del visor. También se observó como P2 defensivo un
 histórico corrupto con año del expediente distinto del período vinculado; las
 rutas vigentes no generan esa relación. No se alteraron datos históricos reales.
+
+
+## Publicación y comprobación final
+
+El último ajuste pendiente de la otra sesión (`26d3df8`) sólo aclara el aviso de
+acuses observados. Se conservó en el candidato final `bf7972f`. UI lo revisó de
+nuevo: 32 recorridos y build/types correctos, sin nuevos P0/P1.
+
+El PR 126 se integró como `181f6c5`. Release y PR pasaron sus controles completos.
+En el [flujo de producción](https://github.com/ceduardodch/iaerp/actions/runs/48130062221),
+backend pasó **1.255 pruebas, 30 omisiones previas** (484,93 segundos) e interfaz
+**520 pruebas, cuatro omisiones previas** (12,3 minutos). OIDC falló por un timeout
+TCP al consultar `ghcr.io/astral-sh/uv:0.11.26`; se repitió sólo ese job y sus
+dependientes. En el intento 2 los nueve jobs terminaron correctos, incluido el
+inicio de sesión y el despliegue de producción.
+
+Coolify registró `crzg4uhwdbgibij0anhicrp7` como correcta para `181f6c5`. Su registro
+confirma que se omitió el pull de MinIO. El contenedor nuevo usa el mismo ID de
+imagen inspeccionado antes de la recuperación. La recreación produjo un intervalo
+502 durante el arranque de identidad y su configurador; después API y web volvieron
+a 200. El configurador terminó con código 0 y los healthchecks de API, web, worker,
+scheduler, importador, identidad, PostgreSQL, Redis y MinIO quedaron saludables.
+Coolify fue el único ejecutor del despliegue; SSH se usó para diagnóstico en lectura.
+
+Las huellas SHA-256 de los tres servicios bancarios publicados coinciden con el
+candidato revisado. Se verificaron el nuevo paquete de Expedientes, el contrato de
+lectura y el rechazo 401 de una consulta privada sin autenticación. La verificación
+del caso financiero usó una transacción PostgreSQL de sólo lectura: hash del XML,
+autorización, empresa, emisor, factura, comprobante único y grupo completo de dos
+retenciones resultaron correctos con la función publicada. El agente no confirmó
+el extracto ni alteró pagos, retenciones o saldos reales.
+
+La comprobación HTTP con `urllib` recibió 403 por el cliente; se repitió mediante
+`curl`, que verificó web, recursos y contrato correctamente. No se omitió ninguna
+validación de autenticación. Los servidores locales de prueba quedaron detenidos.
