@@ -7,7 +7,15 @@ from sqlalchemy import select
 from app.db.session import SessionFactory
 from app.models.regulatory import RegulatoryCase, RegulatoryFiling
 from app.services.regulatory_month import label_month
-from tests.test_regulatory_cases import CASES, IVA, attach, auth, create_case, mutation
+from tests.test_regulatory_cases import (
+    CASES,
+    IVA,
+    attach,
+    auth,
+    create_case,
+    mutation,
+    pdf_with_identity,
+)
 from tests.test_regulatory_cases import objects as objects  # noqa: PLC0414
 from tests.test_regulatory_tax_summary import _summary
 from tests.test_tax_foundation import TAX_SCOPES, TENANT_A, token_for
@@ -36,7 +44,22 @@ async def test_historical_confirmation_can_be_linked_and_cannot_move_months(clie
     token = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
     case = await create_case(client, token, periodLabel="Referencia contable")
     path = f"{CASES}/{case['id']}"
-    doc = await attach(client, token, case["id"], "DECLARATION", "Período fiscal: 2026-10")
+    response = await client.post(
+        path + "/documents",
+        headers=mutation(token),
+        data={"role": "DECLARATION"},
+        files={
+            "file": (
+                "Declaracion.pdf",
+                pdf_with_identity(
+                    "Período fiscal: 2026-10 Fecha de presentación: 2026-11-09", "1799999999001"
+                ),
+                "application/pdf",
+            )
+        },
+    )
+    assert response.status_code == 201
+    doc = response.json()
     receipt = await attach(client, token, case["id"], "RECEIPT", "Acuse.pdf")
     payload = {
         "subjectRuc": "1799999999001",
@@ -48,6 +71,12 @@ async def test_historical_confirmation_can_be_linked_and_cannot_move_months(clie
     }
     unsigned = await client.post(path + "/filings", headers=mutation(token), json=payload)
     assert unsigned.status_code == 422
+    wrong_date = await client.post(
+        path + "/filings",
+        headers=mutation(token),
+        json=payload | {"fiscalMonth": 10, "filedOn": "2026-11-15"},
+    )
+    assert wrong_date.status_code == 422 and "2026-11-09" in wrong_date.text
     filed = await client.post(
         path + "/filings", headers=mutation(token), json=payload | {"fiscalMonth": 10}
     )

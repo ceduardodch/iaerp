@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import re
 import uuid
+from datetime import date
 from io import BytesIO
 from typing import Literal
 
@@ -384,6 +385,16 @@ def require_filing_responsible(context: AuthContext) -> None:
         raise HTTPException(403, "La confirmación requiere un responsable autorizado.")
 
 
+def _verify_filing_date(reading: RegulatoryDocumentReading, filed_on: date) -> None:
+    for field in reading.fields:
+        if field.key == "filedOn" and field.value != filed_on.isoformat():
+            raise HTTPException(
+                422,
+                f"La fecha de presentación del PDF ({field.value}, página {field.page}) "
+                "no coincide con la fecha registrada.",
+            )
+
+
 async def link_fiscal_period(
     session: AsyncSession,
     context: AuthContext,
@@ -407,6 +418,7 @@ async def link_fiscal_period(
                 raise HTTPException(
                     422, "Verifica el RUC y el mes en los respaldos de la presentación vigente."
                 )
+            _verify_filing_date(reading, filing.filed_on)
     return _summary(case, filing is not None)
 
 
@@ -491,6 +503,7 @@ async def register_filing(
             raise HTTPException(422, "Verifica el RUC en el documento fuente antes de confirmar.")
         if reading.period_mismatch:
             raise HTTPException(422, "El período del PDF no coincide con el del expediente.")
+        _verify_filing_date(reading, data.filed_on)
         # Repair provenance for documents uploaded before all taxpayer labels were recognized.
         docs[did].source_ruc = tenant_ruc
     if docs[data.declaration_document_id].evidence_id == docs[data.receipt_document_id].evidence_id:

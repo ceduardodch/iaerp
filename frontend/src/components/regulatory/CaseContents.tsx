@@ -161,7 +161,7 @@ function RegisterFiling({ token, detail, active, names, draft, onSave, onCancel 
   const declarations = availableDocuments(detail, 'DECLARATION')
   const receipts = availableDocuments(detail, 'RECEIPT')
   const monthly = !detail.taxPeriodId && detail.authority === 'SRI' && detail.obligation.trim().toUpperCase() === 'IVA'
-    && !/semest|trimest|anual|ejercicio/i.test(detail.periodLabel)
+    && !/\b(?:semest|trimest|anual|ejercicio)/i.test(detail.periodLabel)
   const monthLabels = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('es-EC', {
     month: 'long', timeZone: 'UTC',
   }).format(new Date(Date.UTC(2000, i, 1))))
@@ -269,7 +269,7 @@ export function CaseContents({ token, context, detail: storedDetail, names, rena
     </ErpPanel>
     {sheet}
     {canConfirm && detail.filings.length > 0 && !detail.taxPeriodId && detail.authority === 'SRI'
-      && detail.obligation.trim().toUpperCase() === 'IVA' && !/semest|trimest|anual|ejercicio/i.test(detail.periodLabel)
+      && detail.obligation.trim().toUpperCase() === 'IVA' && !/\b(?:semest|trimest|anual|ejercicio)/i.test(detail.periodLabel)
       && <LegacyMonth token={token} detail={detail} onSaved={onSaved} />}
     <ErpPanel title="Presentaciones" count={filings.length}
       actions={canConfirm && <ErpButton disabled={!!missing.length || !availableDocuments(detail, 'DECLARATION').length || !availableDocuments(detail, 'RECEIPT').length}
@@ -278,7 +278,7 @@ export function CaseContents({ token, context, detail: storedDetail, names, rena
       {filings.map((item, index) => {
         const declaration = detail.documents.find(d => d.id === item.declarationDocumentId)
         const receipt = detail.documents.find(d => d.id === item.receiptDocumentId)
-        return <article className="regulatory-filing" key={item.id}>
+        return <article className="regulatory-filing" id={'regulatory-filing-' + item.id} key={item.id}>
           <h3>Versión {item.version} <ErpStatusBadge tone={index === 0 ? 'success' : 'neutral'}>{index === 0 ? 'Vigente' : 'Sustituida'}</ErpStatusBadge></h3>
           <p>{item.reference} · {item.filedOn}</p>
           {item.reason && <p>Motivo: {item.reason}</p>}

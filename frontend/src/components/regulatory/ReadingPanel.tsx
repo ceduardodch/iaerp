@@ -23,6 +23,8 @@ export function ReadingPanel({ token, tenantId, detail, document, name, canConfi
     if (reading?.documentId === document.id) onRead(reading)
   }, [reading, document.id, onRead])
   const usable = reading?.status === 'READABLE' || reading?.status === 'PARTIAL'
+  const filing = detail.filings.find(f => f.declarationDocumentId === document.id || f.receiptDocumentId === document.id)
+  const current = filing && !detail.filings.some(f => f.version > filing.version)
   const month = readingField(reading, 'period')
   const wrongMonth = reading?.periodMismatch || !!month && /^\d{4}-\d{2}$/.test(detail.periodLabel) && month !== detail.periodLabel
   const isNewDeclaration = availableDocuments(detail, 'DECLARATION').some(d => d.id === document.id)
@@ -34,9 +36,13 @@ export function ReadingPanel({ token, tenantId, detail, document, name, canConfi
       {query.isError && <p role="status">{query.error.message} <ErpButton onClick={() => void query.refetch()}>Reintentar lectura</ErpButton></p>}
       {reading?.documentId === document.id && <>
         <div className="regulatory-reading-summary">
-          <ErpStatusBadge tone={usable ? 'warning' : 'neutral'}>{usable ? 'Pendiente de confirmación' : 'Revisión manual'}</ErpStatusBadge>
+          {filing
+            ? <ErpStatusBadge tone={current ? 'success' : 'neutral'}>Versión {filing.version} · {current ? 'Vigente' : 'Sustituida'}</ErpStatusBadge>
+            : <ErpStatusBadge tone={usable ? 'warning' : 'neutral'}>{usable ? 'Pendiente de confirmación' : 'Revisión manual'}</ErpStatusBadge>}
           <span>{reading.pageCount} {reading.pageCount === 1 ? 'página' : 'páginas'}</span>
         </div>
+        {filing && <p>Esta ficha muestra la lectura automática del PDF.{' '}
+          <a href={'#regulatory-filing-' + filing.id}>Ver los valores confirmados de la versión {filing.version}</a>.</p>}
         {usable && reading.fields.length > 0 && <dl className="regulatory-reading-fields">{reading.fields.map(field =>
           <div key={field.key}><dt>{field.label}</dt><dd>{field.value} <small>pág. {field.page}</small></dd></div>)}</dl>}
         {usable && reading.amounts.length > 0 && <ErpDataTable rows={reading.amounts} rowKey={a => a.code}
