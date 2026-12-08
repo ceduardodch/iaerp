@@ -28,6 +28,7 @@ export type CaseEntry = {
 export type DocumentEntry = {
   id: string
   identityStatus: 'MATCHED' | 'MISMATCH' | 'UNREADABLE'
+  confirmationBlocked?: boolean
   evidenceId: string
   filename: string
   role: DocumentRole
@@ -104,4 +105,35 @@ export function updateName(index: NameIndex, target: NameTarget, name: string): 
   }
   const collection = target.kind === 'case' ? 'cases' : 'documents'
   return { ...index, [collection]: [...index[collection].filter(entry => entry.id !== target.id), { id: target.id, name }] }
+}
+
+type ReadingField = {
+  key: 'ruc' | 'company' | 'authority' | 'period' | 'filedOn' | 'reference'
+  label: string
+  value: string
+  page: number
+}
+
+export type PdfReading = {
+  documentId: string
+  status: 'READABLE' | 'PARTIAL' | 'UNREADABLE' | 'MISMATCH'
+  identityStatus: DocumentEntry['identityStatus']
+  periodMismatch: boolean
+  conflictingFields?: string[]
+  pageCount: number
+  fields: ReadingField[]
+  amounts: FiledAmount[]
+  warnings: string[]
+}
+
+export const readingField = (reading: PdfReading | undefined, key: ReadingField['key']) =>
+  reading?.fields.find(field => field.key === key)?.value
+
+export const ambiguousFiling = (reading?: PdfReading) =>
+  reading?.conflictingFields?.some(key => key === 'period' || key === 'filedOn') ?? false
+
+export function availableDocuments(detail: CaseDetail, role: DocumentEntry['role']) {
+  const used = new Set(detail.filings.flatMap(f => [f.declarationDocumentId, f.receiptDocumentId]))
+  const usedHashes = new Set(detail.documents.filter(doc => used.has(doc.id)).map(doc => doc.sha256))
+  return detail.documents.filter(doc => doc.role === role && !doc.confirmationBlocked && doc.identityStatus === 'MATCHED' && !usedHashes.has(doc.sha256))
 }

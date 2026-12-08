@@ -7,7 +7,6 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext
-from app.models.regulatory import RegulatoryCase, RegulatoryFiling
 from app.models.tax import FiscalDocument, TaxEvidence, TaxPeriod
 from app.schemas.regulatory import DeclaredAmount
 from app.schemas.tax_monthly_summary import (
@@ -17,6 +16,7 @@ from app.schemas.tax_monthly_summary import (
     TaxMonthlySummary,
     TaxSummaryMonth,
 )
+from app.services.regulatory_month import latest_iva_filings
 from app.services.tax.due_dates import declaration_month
 from app.services.tax.external_purchases import external_payment_details
 from app.services.tax.iva import compute_iva
@@ -48,27 +48,7 @@ async def read_monthly_summary(
         )
     }
     period_ids = [period.id for period in periods.values()]
-    latest_versions = (
-        select(RegulatoryFiling.case_id, func.max(RegulatoryFiling.version).label("version"))
-        .join(RegulatoryCase, RegulatoryCase.id == RegulatoryFiling.case_id)
-        .where(
-            RegulatoryCase.tenant_id == context.tenant_id,
-            RegulatoryFiling.tenant_id == context.tenant_id,
-            RegulatoryCase.tax_period_id.in_(period_ids),
-        )
-        .group_by(RegulatoryFiling.case_id)
-        .subquery()
-    )
-    filings = await session.execute(
-        select(RegulatoryCase.tax_period_id, RegulatoryFiling)
-        .join(RegulatoryFiling, RegulatoryFiling.case_id == RegulatoryCase.id)
-        .join(latest_versions, latest_versions.c.case_id == RegulatoryCase.id)
-        .where(
-            RegulatoryCase.tenant_id == context.tenant_id,
-            RegulatoryFiling.tenant_id == context.tenant_id,
-            RegulatoryFiling.version == latest_versions.c.version,
-        )
-    )
+    filings = await latest_iva_filings(session, context.tenant_id, period_ids)
     confirmed = {
         period_id: FiledAmounts(
             case_id=filing.case_id,
@@ -77,7 +57,7 @@ async def read_monthly_summary(
             declaration_document_id=filing.declaration_document_id,
             fields=[DeclaredAmount.model_validate(field) for field in filing.amounts],
         )
-        for period_id, filing in filings
+        for period_id, filing in filings.items()
     }
     receipts = set(
         await session.scalars(

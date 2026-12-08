@@ -79,6 +79,39 @@ Se prepararan procedimientos para:
 - Cambios incompatibles usan estrategia expand/migrate/contract.
 - Rollback de app no revierte automaticamente una migracion destructiva.
 
+### Artefacto MinIO existente en Coolify
+
+El 8 de diciembre de 2026, el despliegue falló al descargar la imagen pública de
+MinIO. El [aviso de IBM](https://www.ibm.com/support/pages/minio-image-removal-quay-registry)
+documenta el retiro del artefacto de Quay. La versión anterior de IAERP siguió
+saludable: el fallo ocurrió antes de reemplazar los servicios.
+
+El servidor actual conserva la imagen por digest:
+
+```text
+quay.io/minio/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+```
+
+La inspección de sólo lectura resolvió esa referencia al ID de plataforma
+`sha256:69b2ec208575b69597784255eec6fa6a2985ee9e1a47f4411a51f7f5fdd193a9`.
+El digest del manifiesto es el valor fijado en Compose; el ID de plataforma sirve
+para contrastar la copia inspeccionada, no para sustituir esa referencia.
+
+Antes de publicar, comprobar con `docker image inspect` que el digest exacto existe
+en el nodo de destino. Mantenerlo fuera de limpiezas de imágenes. La política
+`never` evita descargarlo y requiere esa copia local: no permite preparar un nodo
+nuevo por sí sola. Si falta, detener la entrega y restaurar un artefacto confiable
+con identidad verificada antes de volver al flujo CI/Coolify.
+
+Se revisaron Docker Compose 5.1.0 y el archivo de despliegue de Coolify 4.7.10,
+cuyo hash coincide con la fuente oficial. Su `pull --ignore-buildable` respeta
+`pull_policy: never`; su arranque Compose no añade `--pull always`. El cambio
+conserva el volumen `iaerp-minio-data`, credenciales, red, puerto y healthcheck.
+CI usa su imagen sintética construida desde fuente, aislada de este artefacto.
+La consulta de sólo lectura del recurso verificó `build_pack=dockercompose` y
+ausencia de comandos personalizados de construcción y arranque: aplica la ruta
+por defecto revisada, sin un override que fuerce la descarga.
+
 ## Retencion
 
 Antes del piloto se definiran tiempos legales para comprobantes, auditoria,

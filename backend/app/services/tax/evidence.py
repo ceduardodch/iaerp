@@ -176,6 +176,7 @@ async def download_url(
     *,
     evidence_id: uuid.UUID,
     download_filename: str | None = None,
+    inline_pdf: bool = False,
 ) -> str:
     """URL temporal para descargar el archivo original (bucket privado)."""
     evidence = await session.scalar(
@@ -186,6 +187,13 @@ async def download_url(
     )
     if evidence is None:
         raise HTTPException(status_code=404, detail="Evidence not found")
+    if inline_pdf:
+        if evidence.file_type != "PDF":
+            raise HTTPException(422, "La vista por página requiere un PDF.")
+        return await storage.generate_presigned_download_url(
+            object_key=evidence.object_key, file_name=download_filename or evidence.filename,
+            content_type="application/pdf", content_disposition="inline",
+        )
     if download_filename:
         return await storage.generate_presigned_download_url(
             object_key=evidence.object_key, file_name=download_filename,

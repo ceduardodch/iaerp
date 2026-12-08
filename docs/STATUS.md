@@ -7,15 +7,19 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Extracto bancario y retenciones históricas, 8 de diciembre, validado localmente.**
+- **Extracto bancario y retenciones históricas, 8 de diciembre, CI correcto; publicación en recuperación.**
   Corregida la identidad entre el número completo del comprobante manual y su
   autorización XML, conservando movimientos y referencias y auditando el vínculo.
   El reemplazo bancario comprueba antes el saldo fiscal; una referencia en conflicto
   queda para revisión y permite procesar otros cruces válidos. Pasaron 56 pruebas
   dirigidas, con 14 nuevas, Ruff y mypy. Revisión independiente ERP/QA: 81
   regresiones y 11 casos propios correctos, sin P0/P1. El escáner de secretos
-  pasó con la configuración fijada del repositorio. Suite completa y CI en curso;
-  pendiente publicación por CI/Coolify y verificación de salud y código servido.
+  pasó con la configuración fijada del repositorio. Suite completa y CI: 1.237
+  correctas y 30 omisiones previas. PR [125](https://github.com/ceduardodch/iaerp/pull/125)
+  integrado como `3e87936`. Coolify falló al descargar MinIO de Quay antes de
+  sustituir servicios; la aplicación anterior sigue saludable. En validación la
+  recuperación con la misma imagen cacheada, fijada por digest y política `never`.
+  Pendiente publicación por CI/Coolify y verificación de salud y código servido.
   Diagnóstico productivo de sólo lectura, sin confirmar una conciliación real.
   [Evidencia](validation/bank-statement-20261208.md).
 
@@ -1789,3 +1793,7 @@ Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](../.
 ### Explorador de expedientes y nombres visibles
 
 Las cuatro carpetas de organismos están disponibles desde el inicio en cada empresa. El explorador admite nombres personalizados por empresa para carpetas, expedientes y archivos. Al descargar un PDF renombrado, IAERP firma la descarga con su nombre visible. Las declaraciones, los acuses y los casilleros siguen asociados a los mismos documentos y versiones.
+
+## 8 de diciembre de 2026 · Lectura de expedientes
+
+La ficha del PDF se abre al cargarlo y también desde **Leer documento** en archivos existentes. El contador revisa cada importe junto con su página antes de confirmar la presentación. Los PDF escaneados requieren revisión manual. Para el IVA mensual, los informes usan una única presentación confirmada por empresa y período. Cada sustitutiva conserva su antecesora en el historial.

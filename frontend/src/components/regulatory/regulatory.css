@@ -59,3 +59,15 @@
 .regulatory-upload-list strong { overflow-wrap: anywhere; }
 .regulatory-upload-list progress { max-width: 100%; accent-color: var(--forest); }
 @media (pointer: coarse) { .regulatory-folder-tile > .regulatory-delete-button { min-width: 44px; min-height: 44px; } }
+
+.regulatory-reader, .regulatory-reading { display: grid; gap: .85rem; min-width: 0; }
+.regulatory-reading { padding: 1rem; }
+.regulatory-reading > strong, .regulatory-reading dd { overflow-wrap: anywhere; }
+.regulatory-reading > button { justify-self: start; }
+.regulatory-reading-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.regulatory-reading-summary > span:last-child, .regulatory-reading-fields small { color: var(--muted); }
+.regulatory-reading-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 1rem; margin: 0; }
+.regulatory-reading-fields dt { color: var(--muted); font-size: .85rem; }
+.regulatory-reading-fields dd { margin: .25rem 0 0; }
+.regulatory-reader > label { display: grid; gap: .3rem; max-width: 28rem; }
+.regulatory-file-actions { flex-wrap: wrap; }

@@ -32,10 +32,12 @@ from app.schemas.regulatory import (
     DocumentRole,
     FilingCreate,
     FilingRead,
+    FiscalMonthLink,
     FolderDelete,
     FolderDeleted,
     FolderRename,
     ItemRename,
+    RegulatoryDocumentReading,
     RegulatoryName,
     RegulatoryNames,
 )
@@ -157,6 +159,20 @@ async def post_document(
     )
 
 
+@router.get(
+    "/cases/{case_id}/documents/{document_id}/reading", response_model=RegulatoryDocumentReading
+)
+async def read_document(
+    case_id: uuid.UUID,
+    document_id: uuid.UUID,
+    session: Session,
+    context: Reader,
+    response: Response,
+) -> RegulatoryDocumentReading:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await regulatory.read_case_document(session, context, case_id, document_id)
+
+
 @router.get("/cases/{case_id}/documents/{document_id}/download")
 async def download(
     case_id: uuid.UUID,
@@ -164,6 +180,7 @@ async def download(
     session: Session,
     context: Reader,
     response: Response,
+    page: Annotated[int | None, Query(ge=1, le=1000)] = None,
 ) -> dict[str, str]:
     if session.in_transaction():
         await session.rollback()
@@ -172,7 +189,11 @@ async def download(
             select(Tenant.id).where(Tenant.id == context.tenant_id).with_for_update()
         )
         result = await session.execute(
-            select(RegulatoryDocument.evidence_id, RegulatoryDocument.display_name).where(
+            select(
+                RegulatoryDocument.evidence_id,
+                RegulatoryDocument.display_name,
+                RegulatoryDocument.page_count,
+            ).where(
                 RegulatoryDocument.tenant_id == context.tenant_id,
                 RegulatoryDocument.case_id == case_id,
                 RegulatoryDocument.id == document_id,
@@ -181,11 +202,17 @@ async def download(
         document = result.one_or_none()
         if document is None:
             raise HTTPException(404, "Documento no encontrado.")
+        if page is not None and page > (document.page_count or 0):
+            raise HTTPException(422, "La página solicitada no existe en el documento.")
         filename = (
             regulatory_names.pdf_filename(document.display_name) if document.display_name else None
         )
         url = await evidence.download_url(
-            session, context, evidence_id=document.evidence_id, download_filename=filename
+            session,
+            context,
+            evidence_id=document.evidence_id,
+            download_filename=filename,
+            inline_pdf=page is not None,
         )
         request_id = str(uuid.uuid4())
         await append_audit(
@@ -199,7 +226,23 @@ async def download(
             details={"case_id": str(case_id)},
         )
     response.headers["Cache-Control"] = "no-store"
-    return {"url": url}
+    return {"url": f"{url}#page={page}" if page is not None else url}
+
+
+@router.post("/cases/{case_id}/fiscal-period", response_model=CaseRead)
+async def link_fiscal_period(
+    case_id: uuid.UUID, data: FiscalMonthLink, session: Session, context: Writer, key: Key
+) -> dict[str, object]:
+    async def link() -> tuple[str, dict[str, object]]:
+        case = await regulatory.link_fiscal_period(session, context, case_id, data)
+        return str(case.id), case.model_dump(mode="json")
+
+    return await execute_idempotent(
+        session, context=context, operation="regulatory.fiscal_period.link",
+        idempotency_key=key, request_payload={"case": str(case_id), **data.model_dump(mode="json")},
+        action="regulatory.fiscal_period.linked", entity_type="regulatory_case", callback=link,
+        audit_details=data.model_dump(mode="json", exclude_none=True),
+    )
 
 
 @router.post("/cases/{case_id}/filings", response_model=FilingRead, status_code=201)
