@@ -210,3 +210,7 @@ Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](.kir
 ### Expedientes regulatorios · nombres del explorador
 
 El explorador usa rutas canónicas para la jerarquía regulatoria e identificadores para expedientes y documentos. Guardar los nombres visibles por empresa permite cambiar las etiquetas sin modificar una presentación tributaria ni su evidencia.
+
+### 8 de diciembre de 2026 · Ficha y sustitutivas
+
+La prueba de integración `backend/tests/test_regulatory_reading_mcp_flow.py` recorre la lectura privada, confirmación, sustitución y consulta MCP con un PDF sintético. El resumen mensual y el anual comparten la selección de la versión vigente. Los expedientes antiguos con un período ambiguo requieren verificación antes de vincularlos a un mes.

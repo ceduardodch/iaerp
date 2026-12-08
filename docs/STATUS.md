@@ -1793,3 +1793,7 @@ Piloto local con API, explorador y consultas MCP. El [avance y las pruebas](../.
 ### Explorador de expedientes y nombres visibles
 
 Las cuatro carpetas de organismos están disponibles desde el inicio en cada empresa. El explorador admite nombres personalizados por empresa para carpetas, expedientes y archivos. Al descargar un PDF renombrado, IAERP firma la descarga con su nombre visible. Las declaraciones, los acuses y los casilleros siguen asociados a los mismos documentos y versiones.
+
+## 8 de diciembre de 2026 · Lectura de expedientes
+
+La ficha del PDF se abre al cargarlo y también desde **Leer documento** en archivos existentes. El contador revisa cada importe junto con su página antes de confirmar la presentación. Los PDF escaneados requieren revisión manual. Para el IVA mensual, los informes usan una única presentación confirmada por empresa y período. Cada sustitutiva conserva su antecesora en el historial.

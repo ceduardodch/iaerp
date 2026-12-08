@@ -7,12 +7,11 @@ unknown, including zeros that were not explicitly confirmed.
 
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthContext
 from app.core.timezones import today_in_fiscal_timezone
-from app.models.regulatory import RegulatoryCase, RegulatoryFiling
 from app.models.tax import TaxPeriod
 from app.schemas.regulatory import DeclaredAmount
 from app.schemas.tax_annual_summary import (
@@ -25,6 +24,7 @@ from app.schemas.tax_annual_summary import (
     TaxAnnualSummaryRead,
     TaxAnnualTotalsRead,
 )
+from app.services.regulatory_month import latest_iva_filings
 from app.services.tax.iva import compute_iva
 
 ZERO = Decimal("0.00")
@@ -120,29 +120,7 @@ async def read_annual_summary(
             )
         )
     }
-    # A linked IVA period is the source of the fiscal month. A free-text case,
-    # draft or receipt on its own cannot be interpreted as a filed 104.
-    rows = await session.execute(
-        select(RegulatoryCase.tax_period_id, RegulatoryFiling)
-        .join(
-            RegulatoryFiling,
-            (RegulatoryFiling.case_id == RegulatoryCase.id)
-            & (RegulatoryFiling.tenant_id == RegulatoryCase.tenant_id),
-        )
-        .where(
-            RegulatoryCase.tenant_id == context.tenant_id,
-            RegulatoryFiling.tenant_id == context.tenant_id,
-            RegulatoryCase.authority == "SRI",
-            func.upper(RegulatoryCase.obligation) == "IVA",
-            RegulatoryCase.year == selected,
-            RegulatoryCase.tax_period_id.in_([p.id for p in periods.values()]),
-        )
-        .order_by(RegulatoryFiling.version.desc())
-    )
-    latest = {}
-    for period_id, filing in rows:
-        if period_id not in latest:
-            latest[period_id] = filing
+    latest = await latest_iva_filings(session, context.tenant_id, [p.id for p in periods.values()])
     years = set(
         await session.scalars(
             select(TaxPeriod.year)

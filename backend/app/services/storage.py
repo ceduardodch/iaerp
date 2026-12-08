@@ -231,7 +231,7 @@ def _presigned_download_url_sync(
     if file_name and content_type:
         # Keep the quoted fallback valid in HTTP headers and preserve accents in filename*.
         fallback = "".join(
-            char if " " <= char <= "~" and char not in '\"/\\' else "_" for char in file_name
+            char if " " <= char <= "~" and char not in '"/\\' else "_" for char in file_name
         )
         disposition = f'{content_disposition}; filename="{fallback}"'
         if fallback != file_name:
@@ -283,16 +283,32 @@ async def generate_presigned_download_url(
     )
 
 
-def _download_sync(client: Minio, *, bucket_name: str, object_key: str) -> bytes:
+def _download_sync(
+    client: Minio,
+    *,
+    bucket_name: str,
+    object_key: str,
+    max_bytes: int | None = None,
+) -> bytes:
     response = client.get_object(bucket_name, object_key)
     try:
-        return response.read()
+        if max_bytes is None:
+            return response.read()
+        data = response.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise ValueError("Object exceeds download limit")
+        return data
     finally:
         response.close()
         response.release_conn()
 
 
-async def download_artifact(*, object_key: str, bucket_name: str | None = None) -> bytes:
+async def download_artifact(
+    *,
+    object_key: str,
+    bucket_name: str | None = None,
+    max_bytes: int | None = None,
+) -> bytes:
     """Descarga el contenido crudo de un artefacto ya subido.
 
     Usado por ``workers/sri_transmission.py`` para recuperar el XML firmado
@@ -306,6 +322,7 @@ async def download_artifact(*, object_key: str, bucket_name: str | None = None) 
     return await asyncio.to_thread(
         _download_sync,
         client,
+        max_bytes=max_bytes,
         bucket_name=resolved_bucket,
         object_key=object_key,
     )
