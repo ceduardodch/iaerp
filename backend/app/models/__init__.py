@@ -97,8 +97,10 @@ from app.models.tax import (
     TaxXmlRecoveryJob,
     TenantTaxProfile,
 )
+from app.models.tax_load_errors import TaxLoadError
 
 __all__ = [
+    "TaxLoadError",
     "RegulatoryCase",
     "RegulatoryDocument",
     "RegulatoryFiling",

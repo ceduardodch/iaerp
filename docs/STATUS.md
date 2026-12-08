@@ -7,6 +7,19 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **Errores de carga XML y reproceso ISD, 8 de diciembre, candidato local.**
+  Un reproceso autorizado por API corrigió una retención histórica con su misma
+  evidencia; se verificaron auditoría, idempotencia y separación de impuestos.
+  El candidato agrega causas seguras consultables y descargables por empresa,
+  captura compartida REST/MCP/worker y exportación JSON de logs por SSH.
+  Pasaron 83 dirigidas en PostgreSQL, seis del exportador, migración completa,
+  Ruff, mypy y contratos. Seguridad y QA independientes revisaron el candidato.
+  Corrida completa: 1.282 correctas, 30 omisiones previas y un fallo de salud por
+  Redis local ausente; la repetición con Redis y el contrato MCP reforzado pasó
+  (dos pruebas), sin cambiar aserciones. Publicación autorizada por el usuario mediante release, PR, main
+  y CI/Coolify; falta verificar consulta y descarga en producción.
+  No cambia la sesión del importador diario. [Evidencia](validation/xml-load-errors-20261208.md).
+
 - **Extracto bancario y retenciones históricas, 8 de diciembre, publicado y verificado.**
   Corregida la identidad entre el número completo del comprobante manual y su
   autorización XML, conservando movimientos y referencias y auditando el vínculo.
@@ -1802,3 +1815,7 @@ Las cuatro carpetas de organismos están disponibles desde el inicio en cada emp
 ## 8 de diciembre de 2026 · Lectura de expedientes
 
 La ficha del PDF se abre al cargarlo y también desde **Leer documento** en archivos existentes. El contador revisa cada importe junto con su página antes de confirmar la presentación. Los PDF escaneados requieren revisión manual. Para el IVA mensual, los informes usan una única presentación confirmada por empresa y período. Cada sustitutiva conserva su antecesora en el historial.
+
+### Tributario · Comprobación de pertenencia en cargas SRI
+
+La carga tributaria coteja el emisor y el receptor con la empresa activa antes de registrar XML o filas de listados del SRI. Se admite la cédula equivalente para una persona natural. La recuperación distingue los XML autorizados de otro receptor de las descargas fallidas sin causa verificable. Un preliminar con receptor ajeno comprobado queda fuera del 104, ATS y agregados fiscales, y su trazabilidad se conserva para revisión contable.

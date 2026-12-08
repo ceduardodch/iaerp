@@ -31,7 +31,7 @@ from app.models.tax import FiscalDocument, FiscalDocumentTax, FiscalRetention, T
 from app.services import storage
 from app.services.tax import periods as periods_service
 from app.services.tax.identification import document_direction
-from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
+from app.services.tax.sri_xml import ParsedDocument, authorized_parties, parse_authorized_document
 from app.services.tax.txt_import import ParsedTxtRow, parse_received_txt
 
 # Entradas de ZIP que no son evidencia: metadatos que agrega macOS al comprimir
@@ -241,13 +241,9 @@ def validate_evidence_owner(file_type: str, data: bytes, tenant_ruc: str) -> Non
         for _, member in extract_xml_members(data):
             validate_evidence_owner("XML", member, tenant_ruc)
         return
-    try:
-        parsed = parse_authorized_document(data)
-    except HTTPException:
-        # Custodia también admite XML de respaldo sin comprobante autorizado.
-        # La ingesta fiscal exige un comprobante válido y vuelve a validar sus partes.
-        return
-    document_direction(parsed.issuer_identification, parsed.receiver_identification, tenant_ruc)
+    parties = authorized_parties(data)
+    if parties is not None:
+        document_direction(*parties, tenant_ruc)
 
 
 async def upsert_parsed_document(

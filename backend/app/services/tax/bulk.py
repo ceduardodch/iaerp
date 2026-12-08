@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument
 from app.services.tax import evidence as evidence_service
+from app.services.tax import load_errors
 from app.services.tax import periods as periods_service
 from app.services.tax.identification import document_direction
 from app.services.tax.ingest import extract_xml_members, ingest_evidence, upsert_parsed_document
@@ -98,6 +99,14 @@ def _expand(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes, str | None
     return expanded
 
 
+def _parse_expanded_file(filename: str, content: bytes) -> ParsedDocument:
+    if filename.lower().endswith(".zip"):
+        # Un ZIP válido expandido ya produjo entradas XML. Aquí quedó vacío o ilegible.
+        extract_xml_members(content)
+        raise HTTPException(status_code=422, detail="ZIP contains no readable XML")
+    return parse_authorized_document(content)
+
+
 def _item_from_parsed(
     parsed: ParsedDocument,
     *,
@@ -123,9 +132,7 @@ def _item_from_parsed(
             if counterparty_is_issuer
             else parsed.receiver_identification
         ),
-        counterparty_name=(
-            parsed.issuer_name if counterparty_is_issuer else parsed.receiver_name
-        ),
+        counterparty_name=(parsed.issuer_name if counterparty_is_issuer else parsed.receiver_name),
         total=parsed.total,
         # Una retencion RECIBIDA es la que le hicieron a la entidad: es la que
         # puede aplicarse a la cartera de su factura.
@@ -150,6 +157,13 @@ async def preview_bulk(
             try:
                 rows = parse_received_txt(content, tenant_ruc=tenant_ruc)
             except HTTPException as exc:
+                load_errors.emit(
+                    cause=load_errors.classify(exc, stage="parse"),
+                    source="BULK_PREVIEW",
+                    stage="parse",
+                    correlation_id=load_errors.correlation_uuid(None),
+                    tenant_id=context.tenant_id,
+                )
                 result.items.append(
                     BulkItem(
                         filename=filename,
@@ -203,7 +217,7 @@ async def preview_bulk(
             continue
 
         try:
-            parsed = parse_authorized_document(content)
+            parsed = _parse_expanded_file(filename, content)
             item = _item_from_parsed(
                 parsed,
                 filename=filename,
@@ -211,6 +225,13 @@ async def preview_bulk(
                 tenant_ruc=tenant_ruc,
             )
         except HTTPException as exc:
+            load_errors.emit(
+                cause=load_errors.classify(exc, stage="parse"),
+                source="BULK_PREVIEW",
+                stage="parse",
+                correlation_id=load_errors.correlation_uuid(None),
+                tenant_id=context.tenant_id,
+            )
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -260,14 +281,16 @@ async def apply_bulk(
         listing = lowered.endswith((".txt", ".csv"))
         parsed = None
         item = None
+        stage = "parse"
         try:
             if listing:
                 parse_received_txt(content, tenant_ruc=tenant_ruc)
             elif not lowered.endswith(".pdf"):
-                parsed = parse_authorized_document(content)
+                parsed = _parse_expanded_file(filename, content)
                 item = _item_from_parsed(
                     parsed, filename=filename, source_archive=archive, tenant_ruc=tenant_ruc
                 )
+            stage = "storage"
             evidence, duplicate_file = await evidence_service.upload_evidence(
                 session,
                 context,
@@ -276,6 +299,13 @@ async def apply_bulk(
                 origin="PORTAL_SRI",
             )
         except HTTPException as exc:
+            await load_errors.record_best_effort(
+                session,
+                context,
+                source="BULK_APPLY",
+                stage=stage,
+                cause=load_errors.classify(exc, stage=stage),
+            )
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -363,7 +393,7 @@ def retention_files(files: list[tuple[str, bytes]], *, tenant_ruc: str) -> list[
     for filename, content, _archive in _expand(files):
         if filename.lower().endswith(".xml"):
             try:
-                parsed = parse_authorized_document(content)
+                parsed = _parse_expanded_file(filename, content)
                 direction = document_direction(
                     parsed.issuer_identification, parsed.receiver_identification, tenant_ruc
                 )

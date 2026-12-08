@@ -1,6 +1,5 @@
 """Equivalencias seguras de identificación tributaria ecuatoriana."""
 
-
 from fastapi import HTTPException
 
 
@@ -35,13 +34,17 @@ def receiver_matches_tenant(receiver_identification: str | None, tenant_ruc: str
     )
 
 
+class DocumentOwnershipError(HTTPException):
+    """La empresa autenticada no es parte identificada del comprobante."""
+
+
 def document_direction(issuer: str, receiver: str | None, tenant_ruc: str) -> str:
     """Exige que la empresa activa sea parte del comprobante antes de registrarlo."""
     if issuer and issuer == tenant_ruc:
         return "EMITIDO"
     if tenant_ruc and receiver_matches_tenant(receiver, tenant_ruc):
         return "RECIBIDO"
-    raise HTTPException(
+    raise DocumentOwnershipError(
         status_code=422,
         detail=f"El comprobante no acredita al RUC activo {tenant_ruc} como emisor o receptor. "
         "Revisa la empresa y el archivo del SRI.",

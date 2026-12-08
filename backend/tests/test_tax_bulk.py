@@ -350,6 +350,12 @@ async def test_foreign_members_and_mixed_list_never_stored(client, stored_object
             assert rejected["status"] == "ERROR" and rejected["error"]
             assert rejected["accessKey"] is None and rejected["counterpartyName"] is None
         assert list(stored_objects.values()) == ([valid_invoice] if apply else [])
+    response = await client.get("/api/v1/tax/load-errors", headers=auth(token))
+    assert response.status_code == 200
+    errors = response.json()
+    assert len(errors) == 2
+    assert all(error["errorCode"] == "DOCUMENT_OWNERSHIP_UNVERIFIED" for error in errors)
+    assert all(error["stage"] == "parse" and error["evidenceId"] is None for error in errors)
     async with SessionFactory() as session:
         assert (await session.scalars(select(TaxEvidence.filename))).all() == ["local.xml"]
 

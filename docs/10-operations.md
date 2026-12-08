@@ -25,6 +25,36 @@ No se reutilizan bases, buckets, clients OAuth ni credenciales entre ambientes.
 - Alertas por errores sostenidos, cola estancada, autorizaciones pendientes,
   fallos de backup y consumo anomalo.
 
+### Errores de carga tributaria
+
+`GET /api/v1/tax/load-errors` usa la empresa del token y requiere `tax:read`.
+Admite `since`, `periodId`, `jobId`, `evidenceId`, `limit` (1–200) y `offset`.
+`download=true` devuelve una descarga JSON con `Cache-Control: no-store`.
+Cada registro incluye código, mensaje de catálogo, etapa, fecha, correlación
+UUID y referencias internas. La correlación del worker es el UUID del trabajo.
+No solicitar ni ampliar permisos para descargar logs fuera del alcance aprobado.
+
+El evento JSON `tax.load.failed` conserva las causas sin XML, claves, nombres
+ni mensajes libres. Para obtener un diagnóstico de los contenedores actuales
+por el acceso SSH del operador:
+
+```sh
+python3 scripts/download_load_diagnostics.py --since 48h --output /ruta/privada/errores.json
+```
+
+El exportador no cambia el servidor, no guarda logs crudos y crea el archivo
+con permisos 0600. Conserva causas conocidas usando el catálogo local, nunca
+el mensaje recibido del log. La ventana se limita además por `--tail` y no
+incluye contenedores retirados; más líneas de error no significan más incidentes.
+
+Consultar API y JSON cuando un lote aborta: los errores por archivo se guardan
+con el lote y se revierten si éste falla después; sus eventos JSON permanecen.
+La causa del aborto final se guarda después del rollback. Si la base de datos
+no responde, queda el JSON seguro y se mantiene la excepción original.
+El previo del lote no escribe historial. No ejecutar reintentos masivos para
+reparar una retención ya confirmada: reconciliar primero su evidencia y usar
+el reproceso idempotente autorizado. [Decisión](adrs/0032-tax-load-diagnostics.md).
+
 ## Backup y restauracion
 
 - PostgreSQL: backup diario y WAL/PITR cuando la infraestructura lo permita.

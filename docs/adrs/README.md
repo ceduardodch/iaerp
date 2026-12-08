@@ -37,3 +37,5 @@ sustituya.
 | [0030](0030-ios-cobranza-individual.md) | Cobranza individual desde el iPhone | Revisión de negocio, UI/UX y QA |
 
 | [0031](0031-microsoft365-mail.md) | Correo Microsoft 365 con reservas de envío y selección por empresa | Accepted para desarrollo; publicación pendiente |
+
+| [0032](0032-tax-load-diagnostics.md) | Causas seguras de errores de carga tributaria | Accepted para desarrollo; publicación pendiente |

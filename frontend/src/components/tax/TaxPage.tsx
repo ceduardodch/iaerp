@@ -317,10 +317,10 @@ export function TaxPage({
   useEffect(() => {
     if (xmlRecoveryQuery.data?.status === 'COMPLETED') {
       void queryClient.invalidateQueries({
-        predicate: (query) => query.queryKey[0] === 'tax' && query.queryKey[1] !== 'xml-recovery',
+        predicate: (query) => query.queryKey[0] === 'tax' && query.queryKey[1] === tenantId && query.queryKey[2] !== 'xml-recovery',
       })
     }
-  }, [queryClient, xmlRecoveryQuery.data?.completedAt, xmlRecoveryQuery.data?.status])
+  }, [queryClient, tenantId, xmlRecoveryQuery.data?.completedAt, xmlRecoveryQuery.data?.status])
 
   // Carga en bloque: primero se revisa (no escribe), luego se confirma.
   function bulkFormData(files: File[], apply: boolean): FormData {
@@ -423,8 +423,8 @@ export function TaxPage({
         headers: { 'Idempotency-Key': idempotencyKey('tax-xml-recovery') },
       }),
     onSuccess: (job) => {
-      queryClient.setQueryData(['tax', 'xml-recovery', job.taxPeriodId], job)
-      void queryClient.invalidateQueries({ queryKey: ['tax'] })
+      queryClient.setQueryData(['tax', tenantId, 'xml-recovery', job.taxPeriodId], job)
+      void queryClient.invalidateQueries({ queryKey: ['tax', tenantId] })
     },
   })
 

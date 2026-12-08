@@ -220,7 +220,10 @@ class TaxXmlRecoveryItem(UUIDPrimaryKeyMixin, TimestampMixin, TenantEntityMixin,
             name="tax_xml_recovery_item_status_valid",
         ),
         Index(
-            "ix_tax_xml_recovery_items_receiver", "tenant_id", "fiscal_document_id", "failure_reason"
+            "ix_tax_xml_recovery_items_receiver",
+            "tenant_id",
+            "fiscal_document_id",
+            "failure_reason",
         ),
         Index(
             "ix_tax_xml_recovery_items_job_status",
