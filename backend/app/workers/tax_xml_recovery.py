@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import InvalidOperation
 
+import httpx
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -14,7 +15,7 @@ from app.core.auth import AuthContext
 from app.core.config import get_settings
 from app.db.session import SessionFactory
 from app.integrations.sri.protocol import SRIClient
-from app.integrations.sri.soap import SoapSRIClient
+from app.integrations.sri.soap import SoapSRIClient, SriAuthorizationResponseError
 from app.models.platform import OutboxEvent, Tenant
 from app.models.tax import FiscalDocument, TaxPeriod, TaxXmlRecoveryItem, TaxXmlRecoveryJob
 from app.services import purchase_tax_rules
@@ -90,6 +91,7 @@ async def _mark_item(
     status: str,
     cause: load_errors.Cause | None = None,
     stage: str = "validation",
+    attempt: int | None = None,
 ) -> None:
     async with SessionFactory() as session, session.begin():
         job = await session.get(TaxXmlRecoveryJob, job_id, with_for_update=True)
@@ -106,11 +108,13 @@ async def _mark_item(
         )
         if item is not None and item.status == "PENDING":
             if cause is not None:
+                item.failure_reason = cause.code
                 await load_errors.record_best_effort(
                     session,
                     _context(job),
                     source="XML_RECOVERY",
                     stage=stage,
+                    attempt=attempt,
                     cause=cause,
                     correlation_id=job.id,
                     document_id=item.fiscal_document_id,
@@ -141,6 +145,81 @@ async def _record_recovery_error(
         period_id=period_id,
         attempt=attempt,
     )
+
+
+async def _fetch_xml(
+    client: SRIClient,
+    access_key: str,
+    job_id: uuid.UUID,
+    document_id: uuid.UUID,
+    context: AuthContext,
+    period_id: uuid.UUID,
+) -> bytes | None:
+    """Una clave agotada deja avanzar el lote; fallos internos sí se delegan al worker."""
+    for attempt in range(1, 4):
+        retryable = True
+        terminal_status = "FAILED"
+        try:
+            result = await client.check_authorization(access_key)
+            if result.status == "AUTHORIZED" and result.authorized_xml:
+                return result.authorized_xml
+            cause = load_errors.Cause(
+                {
+                    "PENDING_AUTHORIZATION": "SRI_PENDING",
+                    "NOT_AUTHORIZED": "SRI_NOT_AUTHORIZED",
+                    "TIMEOUT": "SRI_TIMEOUT",
+                }.get(result.status, "SRI_XML_UNAVAILABLE")
+            )
+            terminal_status = "UNAVAILABLE" if result.status != "TIMEOUT" else "FAILED"
+            retryable = result.status != "NOT_AUTHORIZED"
+        except SriAuthorizationResponseError:
+            cause = load_errors.Cause("SRI_RESPONSE_INVALID")
+        except httpx.HTTPStatusError as exc:
+            cause = load_errors.classify(exc, stage="authorization")
+            code = exc.response.status_code
+            retryable = code >= 500 or code in (408, 425, 429) or exc.response.is_redirect
+        except httpx.RequestError as exc:
+            cause = load_errors.classify(exc, stage="authorization")
+        except Exception as exc:
+            # A programming or adapter failure must stay observable to Celery.
+            await _record_recovery_error(
+                job_id,
+                document_id,
+                context=context,
+                period_id=period_id,
+                cause=load_errors.classify(exc, stage="authorization"),
+                stage="authorization",
+                attempt=attempt,
+            )
+            if attempt == 3:
+                raise
+            await asyncio.sleep(2 ** (attempt - 1))
+            continue
+
+        if not retryable or attempt == 3:
+            await _mark_item(
+                job_id,
+                document_id=str(document_id),
+                status=terminal_status,
+                cause=cause,
+                stage="authorization",
+                attempt=attempt,
+            )
+            return None
+        # Empty/pending SOAP responses are normal during processing. Persist the
+        # final outcome; technical transport failures keep a diagnostic per attempt.
+        if terminal_status == "FAILED":
+            await _record_recovery_error(
+                job_id,
+                document_id,
+                context=context,
+                period_id=period_id,
+                cause=cause,
+                stage="authorization",
+                attempt=attempt,
+            )
+        await asyncio.sleep(2 ** (attempt - 1))
+    raise AssertionError("Unreachable retry state")
 
 
 async def _complete(job_id: uuid.UUID) -> None:
@@ -245,47 +324,12 @@ async def run_recovery_job(
             await _mark_item(job_id, document_id=str(document_id), status="RECOVERED")
             continue
 
-        result = None
-        for attempt in range(3):
-            try:
-                # No hay sesión ni transacción abierta durante esta llamada externa.
-                result = await client.check_authorization(access_key)
-                break
-            except Exception as exc:  # noqa: BLE001 - no registrar clave/XML
-                await _record_recovery_error(
-                    job_id,
-                    document_id,
-                    context=job_context,
-                    period_id=period_id,
-                    cause=load_errors.classify(exc, stage="authorization"),
-                    stage="authorization",
-                    attempt=attempt + 1,
-                )
-                if attempt == 2:
-                    # Es un fallo técnico, no un rechazo del comprobante. Se
-                    # propaga para que Celery reintente y el ítem siga PENDING.
-                    raise
-                else:
-                    await asyncio.sleep(2**attempt)
-        assert result is not None
-        if result.status != "AUTHORIZED" or result.authorized_xml is None:
-            await _mark_item(
-                job_id,
-                document_id=str(document_id),
-                status="UNAVAILABLE",
-                cause=load_errors.Cause(
-                    {
-                        "NOT_AUTHORIZED": "SRI_NOT_AUTHORIZED",
-                        "PENDING_AUTHORIZATION": "SRI_PENDING",
-                        "TIMEOUT": "SRI_TIMEOUT",
-                    }.get(result.status, "SRI_XML_UNAVAILABLE")
-                ),
-                stage="authorization",
-            )
+        xml = await _fetch_xml(client, access_key, job_id, document_id, job_context, period_id)
+        if xml is None:
             continue
 
         try:
-            parsed = parse_authorized_document(result.authorized_xml)
+            parsed = parse_authorized_document(xml)
         except (HTTPException, InvalidOperation) as exc:
             if isinstance(exc, HTTPException) and exc.status_code >= 500:
                 await _record_recovery_error(
@@ -437,7 +481,7 @@ async def run_recovery_job(
                     session,
                     context,
                     filename=f"sri-recovered-{document_id}.xml",
-                    data=result.authorized_xml,
+                    data=xml,
                     origin="SRI_AUTHORIZATION_WS",
                     tax_period_id=job.tax_period_id,
                 )

@@ -11,6 +11,20 @@ import { navigateToSection } from './navigation'
 const PERIOD_ID = '33333333-3333-4333-8333-333333333333'
 const HISTORICAL_ID = '88888888-8888-4888-8888-888888888888'
 
+const demoInvoice = {
+  id: '55555555-5555-4555-8555-555555555555',
+  direction: 'RECIBIDO',
+  docType: 'FACTURA',
+  accessKey: '3011202501099999999900120010100000079561234567818',
+  issueDate: '2025-11-30',
+  counterpartyName: 'PROVEEDOR DEMO CIA LTDA',
+  subtotal: '276.30',
+  taxTotal: '0.00',
+  total: '276.30',
+  paymentMethods: ['20'],
+  isPreliminary: false,
+}
+
 const summary = {
   periodId: PERIOD_ID,
   year: 2025,
@@ -191,23 +205,12 @@ async function mockApi(page: Page) {
   )
   await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/documents`, (route) => route.fulfill({
     json: [
-      {
-        id: '55555555-5555-4555-8555-555555555555',
-        direction: 'RECIBIDO',
-        docType: 'FACTURA',
-        accessKey: '3011202501099999999900120010100000079561234567818',
-        issueDate: '2025-11-30',
-        counterpartyName: 'PROVEEDOR DEMO CIA LTDA',
-        subtotal: '276.30',
-        taxTotal: '0.00',
-        total: '276.30',
-        paymentMethods: ['20'],
-        isPreliminary: false,
-      },
+      demoInvoice,
       {
         id: '66666666-6666-4666-8666-666666666666',
         direction: 'RECIBIDO',
         docType: 'RETENCION',
+        accessKey: '1011202507066666666600120010010000023643121521411',
         issueDate: '2025-12-20',
         counterpartyName: 'CLIENTE AGENTE DEMO',
         subtotal: '0.00',
@@ -227,6 +230,7 @@ async function mockApi(page: Page) {
         totalCount: 1,
         processedCount: 1,
         recoveredCount: 1,
+        items: [],
         unavailableCount: 0,
         failedCount: 0,
       } : null,
@@ -446,9 +450,60 @@ test('lleva desde el periodo preliminar a cargar el ZIP de XML', async ({ page }
 
 test('recupera los XML faltantes desde el SRI y muestra el resultado', async ({ page }) => {
   await page.getByRole('button', { name: 'Completar XML desde el SRI' }).click()
-  const status = page.getByRole('status').filter({ hasText: 'Búsqueda en el SRI terminada' })
+  const status = page.getByRole('status').filter({ hasText: 'Última búsqueda en el SRI terminada' })
   await expect(status).toContainText('1 de 1 revisados')
   await expect(status).toContainText('1 recuperados')
+})
+
+test('permite buscar la retención pendiente de diciembre después de recuperar cinco XML', async ({ page }) => {
+  const decemberId = '77777777-3333-4333-8333-333333333333'
+  const decemberPath = `**/api/v1/tax/periods/${decemberId}`
+  const december = { id: decemberId, year: 2026, month: 12, obligationType: 'IVA', status: 'EVIDENCIA_INCOMPLETA' }
+  await page.route('**/api/v1/tax/periods', route => route.fulfill({ json: [december] }))
+  await page.route(decemberPath + '/iva', route => route.fulfill({ json: {
+    ...summary, periodId: decemberId, year: 2026, month: 12, status: december.status,
+    pendingPurchaseCount: 0, pendingPurchaseSubtotal: '0.00', pendingPurchaseTaxTotal: '0.00', pendingPurchaseTotal: '0.00',
+  } }))
+  await page.route(decemberPath + '/documents', route => route.fulfill({ json: [{
+    id: '88888888-3333-4333-8333-333333333333', direction: 'RECIBIDO', docType: 'RETENCION',
+    accessKey: '0112202607179999999900120010020000000011234567811', issueDate: '2026-12-01',
+    counterpartyName: 'FARCOMED · prueba', subtotal: '0.00', taxTotal: '0.00', total: '0.00',
+    isPreliminary: true, analyticAssignments: [],
+  }] }))
+  let searches = 0
+  await page.route(decemberPath + '/xml-recovery', route => {
+    if (route.request().method() === 'POST') searches += 1
+    return route.fulfill({ json: {
+      id: searches ? 'new-job' : 'old-job', taxPeriodId: decemberId, status: searches ? 'RUNNING' : 'COMPLETED',
+      totalCount: searches ? 1 : 5, processedCount: searches ? 0 : 5, recoveredCount: searches ? 0 : 5,
+      unavailableCount: 0, failedCount: 0, items: [],
+    } })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
+  await expect(page.getByText('Retenciones recibidas pendientes de XML: 1.')).toBeVisible()
+  await expect(page.locator('.tax-recovery-status')).toContainText('5 recuperados')
+  await page.getByRole('button', { name: 'Completar XML desde el SRI' }).click()
+  await expect(page.getByRole('button', { name: 'Buscando XML…' })).toBeDisabled()
+  await expect(page.locator('.tax-recovery-status')).toContainText('0 de 1 revisados')
+  expect(searches).toBe(1)
+})
+
+test('la cuenta de consulta ve los pendientes sin poder descargar ni subir XML', async ({ page }) => {
+  await page.route('**/api/v1/context', route => route.fulfill({ json: {
+    tenantId: '11111111-1111-4111-8111-111111111111', ruc: '1799999999001', name: 'Consulta',
+    roles: ['viewer'], scopes: ['context:read', 'tax:read'], automationWritesEnabled: false, defaultPaymentTermsDays: 0,
+  } }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await navigateToSection(page, 'Tributario')
+  await page.getByRole('tab', { name: 'Declaración mensual', exact: true }).click()
+  await expect(page.getByText('Tu acceso a la recuperación de XML es de solo lectura.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Completar XML desde el SRI' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cargar XML o ZIP' })).toHaveCount(0)
+  await expect(page.locator('.tax-upload-disclosure')).toHaveCount(0)
 })
 
 test('excluye los XML de otro receptor de los pendientes y del reintento', async ({ page }) => {
@@ -469,6 +524,9 @@ test('excluye los XML de otro receptor de los pendientes y del reintento', async
 })
 
 test('identifica los comprobantes que el SRI no pudo recuperar', async ({ page }) => {
+  await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/documents`, route =>
+    route.fulfill({ json: [{ ...demoInvoice, isPreliminary: true }] }),
+  )
   await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/xml-recovery`, (route) =>
     route.fulfill({
       json: {
@@ -482,7 +540,7 @@ test('identifica los comprobantes que el SRI no pudo recuperar', async ({ page }
         failedCount: 0,
         items: [{
           documentId: '55555555-5555-4555-8555-555555555555',
-          status: 'UNAVAILABLE',
+          status: 'UNAVAILABLE', failureReason: 'SRI_TIMEOUT',
         }],
       },
     }),
@@ -492,6 +550,8 @@ test('identifica los comprobantes que el SRI no pudo recuperar', async ({ page }
   await missing.getByText('Ver 1 comprobante(s) pendientes').click()
   await expect(missing).toContainText('PROVEEDOR DEMO CIA LTDA')
   await expect(missing).toContainText('$276.30')
+  await expect(missing).toContainText('El SRI tardó demasiado en responder.')
+  await expect(page.getByRole('button', { name: 'Completar XML desde el SRI' })).toBeEnabled()
   const results = await new AxeBuilder({ page }).include('.tax-recovery-status').analyze()
   expect(results.violations).toEqual([])
 })

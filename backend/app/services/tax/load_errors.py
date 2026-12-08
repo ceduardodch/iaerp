@@ -56,6 +56,8 @@ MESSAGES = {
     "SRI_NOT_AUTHORIZED": "El SRI respondió que el comprobante no está autorizado.",
     "SRI_PENDING": "El SRI todavía no ha autorizado el comprobante consultado.",
     "INVALID_ZIP": "No se pudo abrir el archivo ZIP.",
+    "SRI_REDIRECT": "El servicio oficial del SRI redirigió la consulta de autorización.",
+    "SRI_RESPONSE_INVALID": "El SRI respondió sin un mensaje válido de autorización.",
     "SRI_TIMEOUT": "El SRI no respondió dentro del tiempo de espera.",
     "HTTP_TIMEOUT": "El servicio no respondió dentro del tiempo de espera.",
     "HTTP_ERROR": "El servicio respondió con un error HTTP.",
@@ -139,6 +141,8 @@ def classify(exc: Exception, *, stage: str) -> Cause:
     if isinstance(exc, httpx.TimeoutException):
         return Cause("SRI_TIMEOUT" if stage == "authorization" else "HTTP_TIMEOUT", "TimeoutError")
     if isinstance(exc, httpx.HTTPStatusError):
+        if stage == "authorization" and exc.response.is_redirect:
+            return Cause("SRI_REDIRECT", "HTTPStatusError", exc.response.status_code)
         return Cause("HTTP_ERROR", "HTTPStatusError", exc.response.status_code)
     if isinstance(exc, httpx.RequestError):
         return Cause("CONNECTION_ERROR", "ConnectionError")

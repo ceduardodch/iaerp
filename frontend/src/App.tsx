@@ -5179,7 +5179,7 @@ function Workspace() {
         {section === 'tax' ? (
           <ErrorBoundary label="el módulo tributario">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando Tributario…" />}>
-              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} initialTab={taxInitialTab} />
+              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} canWrite={contextQuery.data.scopes.includes('tax:write')} initialTab={taxInitialTab} />
             </Suspense>
           </ErrorBoundary>
         ) : null}

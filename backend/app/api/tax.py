@@ -632,6 +632,7 @@ async def post_evidence_ingest(
             evidence_id=evidence_id,
             tenant_ruc=ruc,
         )
+        await result.enqueue_listed_xml(session, context)
         payload = IngestResultRead(
             created=result.created,
             updated=result.updated,

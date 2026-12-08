@@ -1819,3 +1819,5 @@ La ficha del PDF se abre al cargarlo y también desde **Leer documento** en arch
 ### Tributario · Comprobación de pertenencia en cargas SRI
 
 La carga tributaria coteja el emisor y el receptor con la empresa activa antes de registrar XML o filas de listados del SRI. Se admite la cédula equivalente para una persona natural. La recuperación distingue los XML autorizados de otro receptor de las descargas fallidas sin causa verificable. Un preliminar con receptor ajeno comprobado queda fuera del 104, ATS y agregados fiscales, y su trazabilidad se conserva para revisión contable.
+
+Las retenciones recibidas preliminares permiten iniciar la descarga de XML incluso si todas las compras ya tienen detalle. Confirmar un listado del SRI agenda la búsqueda de los comprobantes elegibles de esa carga. Cada clave tiene reintentos limitados ante respuestas transitorias y su resultado queda visible para el contador.

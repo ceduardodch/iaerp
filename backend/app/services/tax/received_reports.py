@@ -13,38 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthContext
 from app.models.platform import AutomationSettings
 from app.models.tax import TaxEvidence, TaxXmlRecoveryJob
-from app.services import access_key, storage
+from app.services import storage
 from app.services.tax import ingest, periods, xml_recovery
 from app.services.tax.identification import receiver_matches_tenant
-from app.services.tax.txt_import import ParsedTxtRow, parse_received_txt
+from app.services.tax.txt_import import (
+    MAX_ROWS_PER_REPORT,
+    parse_received_txt,
+    row_matches_access_key,
+)
 
 MAX_MONTHLY_REPORTS = 5
-MAX_ROWS_PER_REPORT = 10_000
-
-_DOCUMENT_CODES = {
-    "FACTURA": "01",
-    "LIQUIDACION": "03",
-    "NOTA_CREDITO": "04",
-    "NOTA_DEBITO": "05",
-    "RETENCION": "07",
-}
-
-
-def _row_matches_access_key(row: ParsedTxtRow) -> bool:
-    if not access_key.verify_access_key(row.access_key):
-        return False
-    if row.access_key[:8] != row.issue_date.strftime("%d%m%Y"):
-        return False
-    if row.access_key[8:10] != _DOCUMENT_CODES.get(row.doc_type):
-        return False
-    if row.access_key[10:23] != row.issuer_identification:
-        return False
-    if row.series:
-        parts = row.series.split("-")
-        if len(parts) != 3 or row.access_key[24:39] != "".join(parts):
-            return False
-    return True
-
 
 @dataclass(frozen=True)
 class ReceivedReportsResult:
@@ -127,7 +105,7 @@ async def process_received_reports(
                 status_code=422,
                 detail="Every report row must belong to the active tenant",
             )
-        if any(not _row_matches_access_key(row) for row in rows):
+        if any(not row_matches_access_key(row) for row in rows):
             raise HTTPException(
                 status_code=422,
                 detail="Every report row must have a coherent SRI access key",
@@ -144,6 +122,7 @@ async def process_received_reports(
         document_types.update(row.doc_type for row in rows)
 
     created = updated = skipped = preliminary = 0
+    listed_document_ids: set[uuid.UUID] = set()
     for evidence_id in unique_ids:
         result = await ingest.ingest_evidence(
             session,
@@ -151,6 +130,8 @@ async def process_received_reports(
             evidence_id=evidence_id,
             tenant_ruc=tenant_ruc,
         )
+        for ids in result.recovery_candidates.values():
+            listed_document_ids.update(ids)
         created += result.created
         updated += result.updated
         skipped += result.skipped
@@ -168,6 +149,7 @@ async def process_received_reports(
         context,
         period_id=period.id,
         reuse_active=True,
+        document_ids=listed_document_ids,
     )
     return ReceivedReportsResult(
         report_year=report_year,

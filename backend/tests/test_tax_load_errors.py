@@ -294,7 +294,7 @@ async def test_recovery_keeps_specific_cause_and_filters_by_job(client, caplog, 
     ).json() == []
 
 
-async def test_timeout_attempts_keep_pending_state_and_original_error(client, monkeypatch, caplog):
+async def test_timeout_exhausts_only_its_item_after_three_attempts(client, monkeypatch, caplog):
     token, period, document, key, job = await start_recovery(client)
 
     class Client(FakeSRIClient):
@@ -305,8 +305,7 @@ async def test_timeout_attempts_keep_pending_state_and_original_error(client, mo
         pass
 
     monkeypatch.setattr(worker.asyncio, "sleep", no_sleep)
-    with pytest.raises(httpx.ReadTimeout):
-        await worker.run_recovery_job(job, sri_client=Client(b""))
+    await worker.run_recovery_job(job, sri_client=Client(b""))
     errors = (
         await client.get("/api/v1/tax/load-errors", headers=auth(token), params={"jobId": str(job)})
     ).json()
@@ -317,7 +316,7 @@ async def test_timeout_attempts_keep_pending_state_and_original_error(client, mo
         item = await session.scalar(
             select(TaxXmlRecoveryItem).where(TaxXmlRecoveryItem.job_id == job)
         )
-        assert item.status == "PENDING"
+        assert item.status == "FAILED" and item.failure_reason == "SRI_TIMEOUT"
     assert CANARY not in json.dumps(errors) + caplog.text
 
 
@@ -417,7 +416,7 @@ async def test_technical_parser_error_is_retried_instead_of_rejecting_xml(
     assert CANARY not in json.dumps(error) + caplog.text
 
 
-async def test_diagnostic_connection_failure_preserves_original_sri_timeout(
+async def test_diagnostic_connection_failure_keeps_timeout_cause_and_finishes_item(
     client,
     monkeypatch,
     caplog,
@@ -437,9 +436,7 @@ async def test_diagnostic_connection_failure_preserves_original_sri_timeout(
 
     monkeypatch.setattr(load_errors, "SessionFactory", unavailable_diagnostics)
     monkeypatch.setattr(worker.asyncio, "sleep", no_sleep)
-    with pytest.raises(httpx.ReadTimeout) as raised:
-        await worker.run_recovery_job(job, sri_client=Client(b""))
-    assert raised.value is original
+    await worker.run_recovery_job(job, sri_client=Client(b""))
     assert "SRI_TIMEOUT" in caplog.text
     assert CANARY not in caplog.text
     assert "DIAGNOSTIC_SECRET" not in caplog.text
@@ -447,7 +444,7 @@ async def test_diagnostic_connection_failure_preserves_original_sri_timeout(
         item = await session.scalar(
             select(TaxXmlRecoveryItem).where(TaxXmlRecoveryItem.job_id == job)
         )
-        assert item.status == "PENDING"
+        assert item.status == "FAILED" and item.failure_reason == "SRI_TIMEOUT"
 
 
 async def test_rollback_failure_preserves_original_load_exception(caplog):

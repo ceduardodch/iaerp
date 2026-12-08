@@ -35,6 +35,18 @@ const STATUS_LABELS: Record<string, string> = {
   DECLARADO: 'Declarado',
 }
 
+const RECOVERY_REASONS: Record<string, string> = {
+  SRI_REDIRECT: 'El servicio del SRI redirigió la consulta.',
+  SRI_RESPONSE_INVALID: 'El SRI respondió sin una autorización válida para leer.',
+  SRI_TIMEOUT: 'El SRI tardó demasiado en responder.',
+  HTTP_TIMEOUT: 'Se agotó el tiempo de espera de la consulta.',
+  HTTP_ERROR: 'El servicio del SRI devolvió un error HTTP.',
+  SRI_PENDING: 'El comprobante sigue pendiente de autorización en el SRI.',
+  SRI_NOT_AUTHORIZED: 'El SRI informó que el comprobante no está autorizado.',
+  SRI_XML_UNAVAILABLE: 'El SRI no entregó el XML autorizado.',
+  CONNECTION_ERROR: 'No se pudo conectar con el servicio del SRI.',
+}
+
 const STATUS_TONES: Record<string, 'neutral' | 'success' | 'warning' | 'danger'> = {
   PENDIENTE_DESCARGA: 'neutral',
   EVIDENCIA_INCOMPLETA: 'warning',
@@ -176,10 +188,12 @@ function DossierView({ dossier }: { dossier: TaxDocumentDossier }) {
 export function TaxPage({
   token,
   tenantId,
+  canWrite,
   initialTab = 'year',
 }: {
   token: string
   tenantId: string
+  canWrite: boolean
   initialTab?: TaxTab
 }) {
   const queryClient = useQueryClient()
@@ -306,12 +320,13 @@ export function TaxPage({
   const blockedReceiverCount = xmlRecoveryQuery.data?.blockedReceiverCount ?? 0
 
   const recoveryMissingDocuments = useMemo(() => {
-    const unresolvedIds = new Set(
-      (xmlRecoveryQuery.data?.items ?? [])
-        .filter((item) => item.status === 'UNAVAILABLE' || (item.status === 'FAILED' && item.failureReason !== 'RECEIVER_MISMATCH'))
-        .map((item) => item.documentId),
-    )
-    return (documentsQuery.data ?? []).filter((document) => unresolvedIds.has(document.id))
+    const docsById = new Map((documentsQuery.data ?? []).map(document => [document.id, document]))
+    return (xmlRecoveryQuery.data?.items ?? []).flatMap(item => {
+      const document = docsById.get(item.documentId)
+      if (!document || !document.isPreliminary || item.failureReason === 'RECEIVER_MISMATCH' ||
+          (item.status !== 'UNAVAILABLE' && item.status !== 'FAILED')) return []
+      return [{ document, reason: item.failureReason && RECOVERY_REASONS[item.failureReason] }]
+    })
   }, [documentsQuery.data, xmlRecoveryQuery.data?.items])
 
   useEffect(() => {
@@ -497,6 +512,11 @@ export function TaxPage({
   }
 
   const summary = ivaQuery.data
+  const pendingReceived = (documentsQuery.data ?? []).filter(document =>
+    document.direction === 'RECIBIDO' && document.isPreliminary,
+  )
+  const pendingRetentions = pendingReceived.filter(document => document.docType === 'RETENCION').length
+  const canSearchSri = canWrite && summary?.status !== 'DECLARADO' && pendingReceived.some(document => document.accessKey)
   const pasteFields = summary?.fields.filter((field) => field.isPaste) ?? []
   const controlFields = summary?.fields.filter((field) => !field.isPaste) ?? []
 
@@ -703,7 +723,7 @@ export function TaxPage({
       <section id="tax-section-month" className="tax-onepage-section" aria-labelledby="tax-month-title">
         <h2 id="tax-month-title" className="tax-section-title">Mes y declaración</h2>
 
-      <details ref={uploadDisclosureRef} className="tax-tools-disclosure tax-upload-disclosure">
+      {canWrite && <details ref={uploadDisclosureRef} className="tax-tools-disclosure tax-upload-disclosure">
         <summary>Cargar comprobantes del SRI</summary>
       <ErpPanel title="Cargar comprobantes del SRI">
         <div className="tax-upload">
@@ -827,7 +847,7 @@ export function TaxPage({
         </p>
       </ErpPanel>
 
-      </details>
+      </details>}
       <section className="split-layout erp-list-only">
         <ErpPanel title="Periodos" count={periods.length}>
           {periods.length === 0 ? (
@@ -891,15 +911,19 @@ export function TaxPage({
                 {summary.pendingPurchaseCount > 0 ? <p>
                   Carga los XML autorizados para separar las bases por tarifa.
                 </p> : null}
+                {!canWrite && pendingReceived.length > 0 && <p>Tu acceso a la recuperación de XML es de solo lectura.</p>}
+                {pendingRetentions > 0 && <p>
+                  Retenciones recibidas pendientes de XML: {pendingRetentions}.
+                </p>}
                 <ul>
                   {summary.preliminaryReasons.map((reason) => (
                     <li key={reason}>{reason}</li>
                   ))}
                 </ul>
               </div>
-              {summary.pendingPurchaseCount > 0 ? (
+              {canWrite && (summary.pendingPurchaseCount > 0 || pendingReceived.length > 0) ? (
                 <div className="tax-readiness-actions">
-                  <ErpButton
+                  {canSearchSri && <ErpButton
                     variant="primary"
                     disabled={
                       recoverXml.isPending ||
@@ -913,7 +937,7 @@ export function TaxPage({
                       : xmlRecoveryQuery.data?.status === 'RUNNING'
                         ? 'Buscando XML…'
                         : 'Completar XML desde el SRI'}
-                  </ErpButton>
+                  </ErpButton>}
                   <ErpButton
                     variant="secondary"
                     onClick={() => {
@@ -943,7 +967,7 @@ export function TaxPage({
             <div className="tax-recovery-status" role="status" aria-live="polite">
               <strong>
                 {xmlRecoveryQuery.data.status === 'COMPLETED'
-                  ? 'Búsqueda en el SRI terminada.'
+                  ? 'Última búsqueda en el SRI terminada.'
                   : 'Buscando comprobantes autorizados en el SRI…'}
               </strong>
               <p>
@@ -961,21 +985,25 @@ export function TaxPage({
               (xmlRecoveryQuery.data.unavailableCount > 0 || recoveryOtherFailures > 0) ? (
                 <>
                   <p className="fine-print">
-                    Puedes volver a intentar o cargar a mano el XML/ZIP de estos comprobantes.
+                    {canSearchSri
+                      ? 'Puedes volver a consultar los pendientes con «Completar XML desde el SRI» o cargar su XML autorizado.'
+                      : canWrite ? 'Revisa la clave y el XML autorizado de los comprobantes pendientes.'
+                        : 'Tu acceso es de consulta. Un usuario con permiso de escritura puede gestionar los XML pendientes.'}
                   </p>
-                  <details className="tax-recovery-missing">
+                  {recoveryMissingDocuments.length > 0 && <details className="tax-recovery-missing">
                     <summary>Ver {recoveryMissingDocuments.length} comprobante(s) pendientes</summary>
                     <ul>
-                      {recoveryMissingDocuments.map((document) => (
+                      {recoveryMissingDocuments.map(({ document, reason }) => (
                         <li key={document.id}>
                           <strong>{DOCUMENT_TYPE_LABELS[document.docType] ?? document.docType}</strong>
                           {' · '}{document.issueDate}
                           {' · '}{document.counterpartyName ?? document.counterpartyIdentification ?? 'Sin proveedor'}
                           {' · $'}{document.total}
+                          {reason && <span> · {reason}</span>}
                         </li>
                       ))}
                     </ul>
-                  </details>
+                  </details>}
                 </>
               ) : null}
               {xmlRecoveryQuery.data.status === 'COMPLETED' &&

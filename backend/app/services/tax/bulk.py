@@ -30,7 +30,12 @@ from app.services.tax import evidence as evidence_service
 from app.services.tax import load_errors
 from app.services.tax import periods as periods_service
 from app.services.tax.identification import document_direction
-from app.services.tax.ingest import extract_xml_members, ingest_evidence, upsert_parsed_document
+from app.services.tax.ingest import (
+    IngestResult,
+    extract_xml_members,
+    ingest_evidence,
+    upsert_parsed_document,
+)
 from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
 from app.services.tax.txt_import import parse_received_txt
 
@@ -274,6 +279,7 @@ async def apply_bulk(
 ) -> BulkResult:
     """Guarda la evidencia y registra los comprobantes del lote."""
     result = BulkResult()
+    listings: list[IngestResult] = []
 
     for filename, content, archive in _expand(files):
         lowered = filename.lower()
@@ -336,11 +342,9 @@ async def apply_bulk(
                 evidence_id=evidence.id,
                 tenant_ruc=tenant_ruc,
             )
+            listings.append(ingest)
             result.created += ingest.created
             result.updated += ingest.updated
-            for note in ingest.notes:
-                if note not in result.notes:
-                    result.notes.append(note)
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -371,6 +375,13 @@ async def apply_bulk(
         assert item.period_year is not None and item.period_month is not None
         key = _period_key(item.period_year, item.period_month)
         result.periods[key] = result.periods.get(key, 0) + 1
+
+    # Un XML cargado después de su TXT en el mismo lote ya tiene detalle.
+    for listing_result in listings:
+        await listing_result.enqueue_listed_xml(session, context)
+        for note in listing_result.notes:
+            if note not in result.notes:
+                result.notes.append(note)
 
     # Los estados de periodo se recalculan una sola vez al final del lote.
     if result.created or result.updated:
