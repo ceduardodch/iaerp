@@ -52,6 +52,28 @@ class DeclaredAmount(RegulatoryModel):
     page: int = Field(ge=1, le=1000)
 
 
+class RegulatoryPdfField(RegulatoryModel):
+    key: Literal["ruc", "company", "authority", "period", "filedOn", "reference"]
+    label: str
+    value: str
+    page: int = Field(ge=1, le=1000)
+
+
+class RegulatoryPdfExtraction(RegulatoryModel):
+    status: Literal["READABLE", "PARTIAL", "UNREADABLE", "MISMATCH"]
+    page_count: int = Field(ge=0, le=1000)
+    fields: list[RegulatoryPdfField] = Field(default_factory=list)
+    amounts: list[DeclaredAmount] = Field(default_factory=list, max_length=150)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class RegulatoryDocumentReading(RegulatoryPdfExtraction):
+    document_id: uuid.UUID
+    reader_version: Literal[1] = 1
+    identity_status: Literal["MATCHED", "MISMATCH", "UNREADABLE"]
+    period_mismatch: bool = False
+
+
 class FilingBase(RegulatoryModel):
     reference: str = Field(min_length=1, max_length=150)
     filed_on: date
@@ -62,7 +84,12 @@ class FilingBase(RegulatoryModel):
     amounts: list[DeclaredAmount] = Field(default_factory=list, max_length=150)
 
 
+class FiscalMonthLink(RegulatoryModel):
+    fiscal_month: int = Field(ge=1, le=12)
+
+
 class FilingCreate(FilingBase):
+    fiscal_month: int | None = Field(default=None, ge=1, le=12)
     subject_ruc: str = Field(pattern=r"^[0-9]{13}$")
 
     @model_validator(mode="after")
