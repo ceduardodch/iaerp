@@ -247,9 +247,12 @@ export function CaseContents({ token, context, detail: storedDetail, names, rena
   const missing = (['DECLARATION', 'RECEIPT'] as const).filter(role => !detail.documents.some(d => d.role === role && d.identityStatus === 'MATCHED'))
   const editorProps = { onRefresh: onSaved, token, tenantId: context.tenantId, detail, onCancel: () => setEditor(null), onSave: async () => { await onSaved(); setEditor(null) } }
   const sheet = selected && <div className="regulatory-reader">
-    {documentsToRead.length > 1 && <label>Documento de la ficha<select value={selectedId} onChange={e => setSelectedId(e.target.value)}>
-      {documentsToRead.map(doc => <option key={doc.id} value={doc.id}>{names.document(doc)}</option>)}
-    </select></label>}
+    {documentsToRead.length > 1 && <div>
+      <label htmlFor="regulatory-reading-document">Documento de la ficha</label>
+      <select id="regulatory-reading-document" value={selectedId} onChange={e => setSelectedId(e.target.value)}>
+        {documentsToRead.map(doc => <option key={doc.id} value={doc.id}>{names.document(doc)}</option>)}
+      </select>
+    </div>}
     <ReadingPanel token={token} tenantId={context.tenantId} detail={detail} document={selected} name={names.document(selected)}
       canConfirm={canConfirm && (editor !== 'document' || batchComplete)} onRead={onRead}
       onReview={reading => { setDraft(reading); setEditor('filing') }} />
