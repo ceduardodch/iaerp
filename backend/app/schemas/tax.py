@@ -93,6 +93,25 @@ class ReceivedReportsProcessRead(APIModel):
     recovery_job: "TaxXmlRecoveryJobRead"
 
 
+class TaxLoadErrorRead(APIModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: uuid.UUID
+    source: str
+    stage: str
+    error_code: str
+    message: str
+    error_type: str
+    correlation_id: uuid.UUID
+    http_status: int | None = None
+    attempt: int | None = None
+    evidence_id: uuid.UUID | None = None
+    document_id: uuid.UUID | None = None
+    period_id: uuid.UUID | None = None
+    job_id: uuid.UUID | None = None
+    created_at: datetime
+
+
 class TaxXmlRecoveryItemRead(APIModel):
     model_config = ConfigDict(extra="forbid")
 

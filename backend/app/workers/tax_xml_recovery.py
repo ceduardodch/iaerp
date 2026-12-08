@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import InvalidOperation
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -17,7 +18,7 @@ from app.integrations.sri.soap import SoapSRIClient
 from app.models.platform import OutboxEvent, Tenant
 from app.models.tax import FiscalDocument, TaxPeriod, TaxXmlRecoveryItem, TaxXmlRecoveryJob
 from app.services import purchase_tax_rules
-from app.services.tax import evidence, ingest, periods
+from app.services.tax import evidence, ingest, load_errors, periods
 from app.services.tax.identification import receiver_matches_tenant
 from app.services.tax.sri_xml import parse_authorized_document
 from app.services.tax.xml_recovery import RECOVERY_REQUESTED_EVENT
@@ -86,6 +87,8 @@ async def _mark_item(
     *,
     document_id: str,
     status: str,
+    cause: load_errors.Cause | None = None,
+    stage: str = "validation",
 ) -> None:
     async with SessionFactory() as session, session.begin():
         job = await session.get(TaxXmlRecoveryJob, job_id, with_for_update=True)
@@ -100,8 +103,43 @@ async def _mark_item(
             )
             .with_for_update()
         )
-        if item is not None:
+        if item is not None and item.status == "PENDING":
+            if cause is not None:
+                await load_errors.record_best_effort(
+                    session,
+                    _context(job),
+                    source="XML_RECOVERY",
+                    stage=stage,
+                    cause=cause,
+                    correlation_id=job.id,
+                    document_id=item.fiscal_document_id,
+                    job_id=job.id,
+                    period_id=job.tax_period_id,
+                )
             _apply_item_status(job, item=item, status=status)
+
+
+async def _record_recovery_error(
+    job_id: uuid.UUID,
+    document_id: uuid.UUID,
+    *,
+    context: AuthContext,
+    period_id: uuid.UUID,
+    cause: load_errors.Cause,
+    stage: str,
+    attempt: int | None = None,
+) -> None:
+    await load_errors.persist(
+        context,
+        source="XML_RECOVERY",
+        stage=stage,
+        cause=cause,
+        correlation_id=job_id,
+        document_id=document_id,
+        job_id=job_id,
+        period_id=period_id,
+        attempt=attempt,
+    )
 
 
 async def _complete(job_id: uuid.UUID) -> None:
@@ -174,6 +212,7 @@ async def run_recovery_job(
         )
         tenant_id = job.tenant_id
         period_id = job.tax_period_id
+        job_context = _context(job)
 
     for item_index, document_id in enumerate(item_ids):
         if item_index > 0:
@@ -191,7 +230,12 @@ async def run_recovery_job(
             already_complete = document is not None and not document.is_preliminary
             cancelled = document is not None and document.cancelled_at is not None
         if document is None or access_key is None:
-            await _mark_item(job_id, document_id=str(document_id), status="FAILED")
+            await _mark_item(
+                job_id,
+                document_id=str(document_id),
+                status="FAILED",
+                cause=load_errors.Cause("DOCUMENT_UNAVAILABLE"),
+            )
             continue
         if cancelled:
             await _mark_item(job_id, document_id=str(document_id), status="UNAVAILABLE")
@@ -206,7 +250,16 @@ async def run_recovery_job(
                 # No hay sesión ni transacción abierta durante esta llamada externa.
                 result = await client.check_authorization(access_key)
                 break
-            except Exception:  # noqa: BLE001 - se reintenta sin registrar clave/XML
+            except Exception as exc:  # noqa: BLE001 - no registrar clave/XML
+                await _record_recovery_error(
+                    job_id,
+                    document_id,
+                    context=job_context,
+                    period_id=period_id,
+                    cause=load_errors.classify(exc, stage="authorization"),
+                    stage="authorization",
+                    attempt=attempt + 1,
+                )
                 if attempt == 2:
                     # Es un fallo técnico, no un rechazo del comprobante. Se
                     # propaga para que Celery reintente y el ítem siga PENDING.
@@ -215,15 +268,54 @@ async def run_recovery_job(
                     await asyncio.sleep(2**attempt)
         assert result is not None
         if result.status != "AUTHORIZED" or result.authorized_xml is None:
-            await _mark_item(job_id, document_id=str(document_id), status="UNAVAILABLE")
+            await _mark_item(
+                job_id,
+                document_id=str(document_id),
+                status="UNAVAILABLE",
+                cause=load_errors.Cause(
+                    {
+                        "NOT_AUTHORIZED": "SRI_NOT_AUTHORIZED",
+                        "PENDING_AUTHORIZATION": "SRI_PENDING",
+                        "TIMEOUT": "SRI_TIMEOUT",
+                    }.get(result.status, "SRI_XML_UNAVAILABLE")
+                ),
+                stage="authorization",
+            )
             continue
 
         try:
             parsed = parse_authorized_document(result.authorized_xml)
-        except HTTPException:
-            await _mark_item(job_id, document_id=str(document_id), status="FAILED")
+        except (HTTPException, InvalidOperation) as exc:
+            if isinstance(exc, HTTPException) and exc.status_code >= 500:
+                await _record_recovery_error(
+                    job_id,
+                    document_id,
+                    context=job_context,
+                    period_id=period_id,
+                    cause=load_errors.classify(exc, stage="parse"),
+                    stage="parse",
+                )
+                raise
+            await _mark_item(
+                job_id,
+                document_id=str(document_id),
+                status="FAILED",
+                cause=load_errors.classify(exc, stage="parse"),
+                stage="parse",
+            )
             continue
+        except Exception as exc:
+            await _record_recovery_error(
+                job_id,
+                document_id,
+                context=job_context,
+                period_id=period_id,
+                cause=load_errors.classify(exc, stage="parse"),
+                stage="parse",
+            )
+            raise
 
+        stage = "validation"
         try:
             _reject_unless(
                 parsed.access_key == access_key,
@@ -301,6 +393,7 @@ async def run_recovery_job(
                     "SRI response belongs to a different tax period",
                 )
                 context = _context(job)
+                stage = "storage"
                 record, _duplicate = await evidence.upload_evidence(
                     session,
                     context,
@@ -309,6 +402,7 @@ async def run_recovery_job(
                     origin="SRI_AUTHORIZATION_WS",
                     tax_period_id=job.tax_period_id,
                 )
+                stage = "ingest"
                 was_preliminary = current.is_preliminary
                 recovered, _created = await ingest.upsert_parsed_document(
                     session,
@@ -358,8 +452,25 @@ async def run_recovery_job(
                     item=item,
                     status="RECOVERED",
                 )
-        except RecoveryEvidenceRejectedError:
-            await _mark_item(job_id, document_id=str(document_id), status="FAILED")
+        except RecoveryEvidenceRejectedError as exc:
+            await _mark_item(
+                job_id,
+                document_id=str(document_id),
+                status="FAILED",
+                cause=load_errors.classify(exc, stage="validation"),
+                stage="validation",
+            )
+        except Exception as exc:
+            # El rollback de la operación termina antes de escribir el diagnóstico.
+            await _record_recovery_error(
+                job_id,
+                document_id,
+                context=job_context,
+                period_id=period_id,
+                cause=load_errors.classify(exc, stage=stage),
+                stage=stage,
+            )
+            raise
 
     await _complete(job_id)
 

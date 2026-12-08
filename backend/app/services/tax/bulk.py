@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import AuthContext
 from app.models.tax import FiscalDocument
 from app.services.tax import evidence as evidence_service
+from app.services.tax import load_errors
 from app.services.tax import periods as periods_service
 from app.services.tax.ingest import extract_xml_members, upsert_parsed_document
 from app.services.tax.sri_xml import ParsedDocument, parse_authorized_document
@@ -96,6 +97,14 @@ def _expand(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes, str | None
     return expanded
 
 
+def _parse_expanded_file(filename: str, content: bytes) -> ParsedDocument:
+    if filename.lower().endswith(".zip"):
+        # Un ZIP válido expandido ya produjo entradas XML. Aquí quedó vacío o ilegible.
+        extract_xml_members(content)
+        raise HTTPException(status_code=422, detail="ZIP contains no readable XML")
+    return parse_authorized_document(content)
+
+
 def _item_from_parsed(
     parsed: ParsedDocument,
     *,
@@ -119,9 +128,7 @@ def _item_from_parsed(
             if counterparty_is_issuer
             else parsed.receiver_identification
         ),
-        counterparty_name=(
-            parsed.issuer_name if counterparty_is_issuer else parsed.receiver_name
-        ),
+        counterparty_name=(parsed.issuer_name if counterparty_is_issuer else parsed.receiver_name),
         total=parsed.total,
         # Una retencion RECIBIDA es la que le hicieron a la entidad: es la que
         # puede aplicarse a la cartera de su factura.
@@ -146,6 +153,13 @@ async def preview_bulk(
             try:
                 rows = parse_received_txt(content)
             except HTTPException as exc:
+                load_errors.emit(
+                    cause=load_errors.classify(exc, stage="parse"),
+                    source="BULK_PREVIEW",
+                    stage="parse",
+                    correlation_id=load_errors.correlation_uuid(None),
+                    tenant_id=context.tenant_id,
+                )
                 result.items.append(
                     BulkItem(
                         filename=filename,
@@ -192,8 +206,15 @@ async def preview_bulk(
             continue
 
         try:
-            parsed = parse_authorized_document(content)
+            parsed = _parse_expanded_file(filename, content)
         except HTTPException as exc:
+            load_errors.emit(
+                cause=load_errors.classify(exc, stage="parse"),
+                source="BULK_PREVIEW",
+                stage="parse",
+                correlation_id=load_errors.correlation_uuid(None),
+                tenant_id=context.tenant_id,
+            )
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -258,6 +279,13 @@ async def apply_bulk(
                 origin="PORTAL_SRI",
             )
         except HTTPException as exc:
+            await load_errors.record_best_effort(
+                session,
+                context,
+                source="BULK_APPLY",
+                stage="storage",
+                cause=load_errors.classify(exc, stage="storage"),
+            )
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -276,9 +304,7 @@ async def apply_bulk(
                     source_archive=archive,
                     status="OK",
                     doc_type="PDF",
-                    error=(
-                        "Guardado como respaldo; sus valores no se leen automaticamente."
-                    ),
+                    error=("Guardado como respaldo; sus valores no se leen automaticamente."),
                 )
             )
             continue
@@ -310,8 +336,16 @@ async def apply_bulk(
             continue
 
         try:
-            parsed = parse_authorized_document(content)
+            parsed = _parse_expanded_file(filename, content)
         except HTTPException as exc:
+            await load_errors.record_best_effort(
+                session,
+                context,
+                source="BULK_APPLY",
+                stage="parse",
+                cause=load_errors.classify(exc, stage="parse"),
+                evidence_id=evidence.id,
+            )
             result.items.append(
                 BulkItem(
                     filename=filename,
@@ -353,9 +387,7 @@ async def apply_bulk(
     await periods_service.refresh_period_statuses(session, context)
 
     if result.errors:
-        result.notes.append(
-            f"{result.errors} archivo(s) no se pudieron leer y no se registraron."
-        )
+        result.notes.append(f"{result.errors} archivo(s) no se pudieron leer y no se registraron.")
     return result
 
 
@@ -369,7 +401,7 @@ def retention_files(files: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
     for filename, content, _archive in _expand(files):
         if filename.lower().endswith(".xml"):
             try:
-                parsed = parse_authorized_document(content)
+                parsed = _parse_expanded_file(filename, content)
             except HTTPException:
                 continue
             if parsed.receivable_retentions:

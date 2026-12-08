@@ -387,6 +387,55 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /tax/load-errors:
+    get:
+      operationId: listTaxLoadErrors
+      summary: Consultar o descargar causas seguras de errores de carga
+      security:
+        - oauth2: ["tax:read"]
+      parameters:
+        - name: since
+          in: query
+          schema: {type: string, format: date-time}
+        - name: jobId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: evidenceId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: periodId
+          in: query
+          schema: {type: string, format: uuid}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: download
+          in: query
+          schema: {type: boolean, default: false}
+      responses:
+        "200":
+          description: Errores de la empresa autenticada, del más reciente al más antiguo
+          headers:
+            Cache-Control:
+              schema: {type: string, const: no-store}
+            Content-Disposition:
+              description: Presente cuando download=true
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaxLoadError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /tax/received-reports/preflight:
     post:
       operationId: preflightTaxReceivedReports
@@ -4515,6 +4564,25 @@ components:
           type: integer
           minimum: 1
           maximum: 12
+    TaxLoadError:
+      type: object
+      additionalProperties: false
+      required: [id, source, stage, errorCode, message, errorType, correlationId, createdAt]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string}
+        stage: {type: string}
+        errorCode: {type: string}
+        message: {type: string}
+        errorType: {type: string}
+        correlationId: {type: string, format: uuid}
+        httpStatus: {type: [integer, "null"]}
+        attempt: {type: [integer, "null"]}
+        evidenceId: {type: [string, "null"], format: uuid}
+        documentId: {type: [string, "null"], format: uuid}
+        periodId: {type: [string, "null"], format: uuid}
+        jobId: {type: [string, "null"], format: uuid}
+        createdAt: {type: string, format: date-time}
     TaxXmlRecoveryJobResult:
       type: object
       additionalProperties: false

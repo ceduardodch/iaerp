@@ -7,6 +7,19 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **Errores de carga XML y reproceso ISD, 8 de diciembre, candidato local.**
+  Un reproceso autorizado por API corrigió una retención histórica con su misma
+  evidencia; se verificaron auditoría, idempotencia y separación de impuestos.
+  El candidato agrega causas seguras consultables y descargables por empresa,
+  captura compartida REST/MCP/worker y exportación JSON de logs por SSH.
+  Pasaron 83 dirigidas en PostgreSQL, seis del exportador, migración completa,
+  Ruff, mypy y contratos. Seguridad y QA independientes revisaron el candidato.
+  Corrida completa: 1.282 correctas, 30 omisiones previas y un fallo de salud por
+  Redis local ausente; la repetición con Redis y el contrato MCP reforzado pasó
+  (dos pruebas), sin cambiar aserciones. Publicación autorizada por el usuario mediante release, PR, main
+  y CI/Coolify; falta verificar consulta y descarga en producción.
+  No cambia la sesión del importador diario. [Evidencia](validation/xml-load-errors-20261208.md).
+
 - **Extracto bancario y retenciones históricas, 8 de diciembre, publicado y verificado.**
   Corregida la identidad entre el número completo del comprobante manual y su
   autorización XML, conservando movimientos y referencias y auditando el vínculo.

@@ -6,7 +6,7 @@ Etapa E1: periodos y carga de evidencia. La lectura del contenido (crear
 
 import hashlib
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -18,6 +18,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     Response,
     UploadFile,
 )
@@ -61,6 +62,7 @@ from app.schemas.tax import (
     TaxAnnexRead,
     TaxEvidenceRead,
     TaxFormFieldRead,
+    TaxLoadErrorRead,
     TaxPeriodCreate,
     TaxPeriodRead,
     TaxPeriodStatusUpdate,
@@ -76,6 +78,7 @@ from app.services.tax import evidence as evidence_service
 from app.services.tax import (
     form_fields,
     historical_exception,
+    load_errors,
     own_documents,
     purchase_cancellations,
     xml_recovery,
@@ -297,6 +300,7 @@ def _purchase_to_read(record: reporting_service.PurchaseRecord) -> PurchaseDocum
         ],
     )
 
+
 @router.post(
     "/purchases/{document_id}/cancellation",
     response_model=PurchaseDocumentRead,
@@ -337,7 +341,6 @@ async def post_purchase_cancellation(
             "evidence_id": str(data.evidence_id),
         },
     )
-
 
 
 @router.get("/periods", response_model=list[TaxPeriodRead])
@@ -430,6 +433,39 @@ async def post_period_status(
     )
 
 
+@router.get(
+    "/load-errors",
+    response_model=list[TaxLoadErrorRead],
+    summary="Consultar causas seguras de errores de carga",
+)
+async def get_load_errors(
+    response: Response,
+    session: Session,
+    context: Annotated[AuthContext, Depends(require_scopes("tax:read"))],
+    since: datetime | None = None,
+    job_id: Annotated[uuid.UUID | None, Query(alias="jobId")] = None,
+    evidence_id: Annotated[uuid.UUID | None, Query(alias="evidenceId")] = None,
+    period_id: Annotated[uuid.UUID | None, Query(alias="periodId")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    download: bool = False,
+) -> list[TaxLoadErrorRead]:
+    response.headers["Cache-Control"] = "no-store"
+    if download:
+        response.headers["Content-Disposition"] = 'attachment; filename="iaerp-load-errors.json"'
+    records = await load_errors.list_errors(
+        session,
+        context,
+        since=since,
+        job_id=job_id,
+        evidence_id=evidence_id,
+        period_id=period_id,
+        limit=limit,
+        offset=offset,
+    )
+    return [TaxLoadErrorRead.model_validate(record) for record in records]
+
+
 @router.get("/evidence", response_model=list[TaxEvidenceRead])
 async def get_evidence(
     session: Session,
@@ -446,6 +482,7 @@ async def get_evidence(
 
 @router.post("/evidence", response_model=TaxEvidenceRead, status_code=201)
 async def post_evidence(
+    request: Request,
     idempotency_key: IdempotencyKey,
     session: Session,
     context: Annotated[AuthContext, Depends(require_scopes("tax:write"))],
@@ -476,26 +513,37 @@ async def post_evidence(
         response.duplicate = duplicate
         return str(record.id), response.model_dump(mode="json", by_alias=True)
 
-    return await execute_idempotent(
+    async with load_errors.capture_errors(
         session,
-        context=context,
-        operation="tax.evidence.upload",
-        idempotency_key=idempotency_key,
-        request_payload={
-            "filename": file.filename,
-            "size": len(payload),
-            **({"origin": origin, "taxPeriodId": str(tax_period_id)}
-               if origin == "ACUSE_IVA_SRI" else {}),
-            "sha256": hashlib.sha256(payload).hexdigest(),
-        },
-        action="tax.evidence.uploaded",
-        audit_details=(
-            {"origin": origin, "taxPeriodId": str(tax_period_id)}
-            if origin == "ACUSE_IVA_SRI" else None
-        ),
-        entity_type="tax_evidence",
-        callback=upload,
-    )
+        context,
+        source="EVIDENCE_UPLOAD",
+        stage="storage",
+        correlation_id=getattr(request.state, "correlation_id", None),
+    ):
+        return await execute_idempotent(
+            session,
+            context=context,
+            operation="tax.evidence.upload",
+            idempotency_key=idempotency_key,
+            request_payload={
+                "filename": file.filename,
+                "size": len(payload),
+                **(
+                    {"origin": origin, "taxPeriodId": str(tax_period_id)}
+                    if origin == "ACUSE_IVA_SRI"
+                    else {}
+                ),
+                "sha256": hashlib.sha256(payload).hexdigest(),
+            },
+            action="tax.evidence.uploaded",
+            audit_details=(
+                {"origin": origin, "taxPeriodId": str(tax_period_id)}
+                if origin == "ACUSE_IVA_SRI"
+                else None
+            ),
+            entity_type="tax_evidence",
+            callback=upload,
+        )
 
 
 @router.get("/evidence/{evidence_id}/download")
@@ -563,6 +611,7 @@ async def post_received_reports_preflight(
 
 @router.post("/evidence/{evidence_id}/ingest", response_model=IngestResultRead)
 async def post_evidence_ingest(
+    request: Request,
     idempotency_key: IdempotencyKey,
     session: Session,
     context: Annotated[AuthContext, Depends(require_scopes("tax:write"))],
@@ -587,16 +636,24 @@ async def post_evidence_ingest(
         )
         return str(evidence_id), payload.model_dump(mode="json", by_alias=True)
 
-    return await execute_idempotent(
+    async with load_errors.capture_errors(
         session,
-        context=context,
-        operation="tax.evidence.ingest",
-        idempotency_key=idempotency_key,
-        request_payload={"evidenceId": str(evidence_id)},
-        action="tax.evidence.ingested",
-        entity_type="tax_evidence",
-        callback=run,
-    )
+        context,
+        source="EVIDENCE_INGEST",
+        stage="ingest",
+        correlation_id=getattr(request.state, "correlation_id", None),
+        evidence_id=evidence_id,
+    ):
+        return await execute_idempotent(
+            session,
+            context=context,
+            operation="tax.evidence.ingest",
+            idempotency_key=idempotency_key,
+            request_payload={"evidenceId": str(evidence_id)},
+            action="tax.evidence.ingested",
+            entity_type="tax_evidence",
+            callback=run,
+        )
 
 
 @router.post(
@@ -605,6 +662,7 @@ async def post_evidence_ingest(
     status_code=201,
 )
 async def post_received_reports_process(
+    request: Request,
     data: ReceivedReportsProcess,
     idempotency_key: IdempotencyKey,
     session: Session,
@@ -641,22 +699,29 @@ async def post_received_reports_process(
             response.model_dump(mode="json", by_alias=True),
         )
 
-    return await execute_idempotent(
+    async with load_errors.capture_errors(
         session,
-        context=context,
-        operation="tax.received_reports.process",
-        idempotency_key=idempotency_key,
-        request_payload=data.model_dump(mode="json"),
-        action="tax.received_reports.processed",
-        entity_type="tax_xml_recovery_job",
-        event_type=xml_recovery.RECOVERY_REQUESTED_EVENT,
-        callback=run,
-        audit_details={
-            "report_year": data.report_year,
-            "report_month": data.report_month,
-            "evidence_count": len(data.evidence_ids),
-        },
-    )
+        context,
+        source="RECEIVED_REPORTS",
+        stage="ingest",
+        correlation_id=getattr(request.state, "correlation_id", None),
+    ):
+        return await execute_idempotent(
+            session,
+            context=context,
+            operation="tax.received_reports.process",
+            idempotency_key=idempotency_key,
+            request_payload=data.model_dump(mode="json"),
+            action="tax.received_reports.processed",
+            entity_type="tax_xml_recovery_job",
+            event_type=xml_recovery.RECOVERY_REQUESTED_EVENT,
+            callback=run,
+            audit_details={
+                "report_year": data.report_year,
+                "report_month": data.report_month,
+                "evidence_count": len(data.evidence_ids),
+            },
+        )
 
 
 def _bulk_payload(
@@ -677,6 +742,7 @@ def _bulk_payload(
 
 @router.post("/evidence/bulk", response_model=BulkResultRead)
 async def post_evidence_bulk(
+    request: Request,
     files: Annotated[list[UploadFile], File()],
     session: Session,
     context: Annotated[AuthContext, Depends(require_scopes("tax:write"))],
@@ -747,19 +813,26 @@ async def post_evidence_bulk(
                 applied = sum(1 for item in batch.items if item.status == "MATCHED")
         return str(context.tenant_id), _bulk_payload(result, retentions_applied=applied)
 
-    return await execute_idempotent(
+    async with load_errors.capture_errors(
         session,
-        context=context,
-        operation="tax.evidence.bulk",
-        idempotency_key=idempotency_key,
-        request_payload={
-            "files": [name for name, _content in payload_files],
-            "applyRetentions": apply_retentions,
-        },
-        action="tax.evidence.bulk_uploaded",
-        entity_type="tax_evidence",
-        callback=register,
-    )
+        context,
+        source="BULK_APPLY",
+        stage="ingest",
+        correlation_id=getattr(request.state, "correlation_id", None),
+    ):
+        return await execute_idempotent(
+            session,
+            context=context,
+            operation="tax.evidence.bulk",
+            idempotency_key=idempotency_key,
+            request_payload={
+                "files": [name for name, _content in payload_files],
+                "applyRetentions": apply_retentions,
+            },
+            action="tax.evidence.bulk_uploaded",
+            entity_type="tax_evidence",
+            callback=register,
+        )
 
 
 @router.post("/periods/{period_id}/import-issued", response_model=OwnDocumentsResultRead)
