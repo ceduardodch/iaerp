@@ -7,15 +7,19 @@ alcance y las decisiones.
 
 ## Corte verificado
 
-- **Extracto bancario y retenciones históricas, 8 de diciembre, validado localmente.**
+- **Extracto bancario y retenciones históricas, 8 de diciembre, CI correcto; publicación en recuperación.**
   Corregida la identidad entre el número completo del comprobante manual y su
   autorización XML, conservando movimientos y referencias y auditando el vínculo.
   El reemplazo bancario comprueba antes el saldo fiscal; una referencia en conflicto
   queda para revisión y permite procesar otros cruces válidos. Pasaron 56 pruebas
   dirigidas, con 14 nuevas, Ruff y mypy. Revisión independiente ERP/QA: 81
   regresiones y 11 casos propios correctos, sin P0/P1. El escáner de secretos
-  pasó con la configuración fijada del repositorio. Suite completa y CI en curso;
-  pendiente publicación por CI/Coolify y verificación de salud y código servido.
+  pasó con la configuración fijada del repositorio. Suite completa y CI: 1.237
+  correctas y 30 omisiones previas. PR [125](https://github.com/ceduardodch/iaerp/pull/125)
+  integrado como `3e87936`. Coolify falló al descargar MinIO de Quay antes de
+  sustituir servicios; la aplicación anterior sigue saludable. En validación la
+  recuperación con la misma imagen cacheada, fijada por digest y política `never`.
+  Pendiente publicación por CI/Coolify y verificación de salud y código servido.
   Diagnóstico productivo de sólo lectura, sin confirmar una conciliación real.
   [Evidencia](validation/bank-statement-20261208.md).
 

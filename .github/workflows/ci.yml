@@ -553,6 +553,9 @@ jobs:
       - name: Validate SRI server scheduler
         run: node --test scripts/tests/sri_received*.test.mjs scripts/tests/sri_server*.test.mjs
 
+      - name: Validate cached MinIO recovery config
+        run: node --test scripts/tests/minio_recovery_config.test.mjs
+
       - name: Build SRI browser service
         run: docker build --file infra/sri-importer/Dockerfile --tag iaerp-sri-importer:ci .
 
