@@ -1138,6 +1138,7 @@ async def test_payable_adjustments_schedule_and_reversal_keep_separate_history(c
     )
     assert credit_note.status_code == 201, credit_note.text
     assert credit_note.json()["openAmount"] == "70.00"
+    assert credit_note.json()["netPurchaseAmount"] == "80.00"
     schedule = await client.post(
         f"/api/v1/payables/{payable['id']}/schedule",
         headers=auth(token, "payable-schedule-0001"),
@@ -1163,12 +1164,22 @@ async def test_payable_adjustments_schedule_and_reversal_keep_separate_history(c
     )
     assert reversal.status_code == 201, reversal.text
     assert reversal.json()["openAmount"] == "80.00"
+    assert reversal.json()["netPurchaseAmount"] == "80.00"
     history = await client.get(f"/api/v1/payables/{payable['id']}/movements", headers=auth(token))
     assert {item["movementType"] for item in history.json()} == {
         "RETENTION",
         "CREDIT_NOTE",
         "REVERSAL",
     }
+
+    credit_id = next(item["id"] for item in history.json() if item["movementType"] == "CREDIT_NOTE")
+    reversed_credit = await client.post(
+        f"/api/v1/payables/{payable['id']}/movements/{credit_id}/reversal",
+        headers=auth(token, "payable-credit-reversal-0001"),
+        json={"reason": "Nota de crédito anulada", "effectiveDate": "2026-01-21"},
+    )
+    assert reversed_credit.status_code == 201
+    assert reversed_credit.json()["netPurchaseAmount"] == "100.00"
 
 
 async def test_one_statement_reconciles_receivable_credit_and_payable_debit(client) -> None:

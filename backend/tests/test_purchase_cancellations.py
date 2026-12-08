@@ -150,6 +150,11 @@ async def test_cancel_preserves_history_excludes_tax_dashboard_and_debt(client, 
     assert len(rows.json()) == 1
     assert rows.json()[0]["lifecycleStatus"] == "CANCELLED"
     assert rows.json()[0]["cancellation"]["economicOutcome"] == "OPERATION_CANCELLED"
+    period_docs = await client.get(
+        f"/api/v1/tax/periods/{period_id}/documents", headers=auth(token)
+    )
+    assert period_docs.status_code == 200
+    assert next(row for row in period_docs.json() if row["id"] == doc_id)["cancelledAt"]
     paid = await client.get(f"/api/v1/payables/{payable['id']}", headers=auth(token))
     assert paid.json()["status"] == "VOIDED"
     assert paid.json()["paymentStatus"] == "OPEN"

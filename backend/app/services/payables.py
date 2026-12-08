@@ -128,6 +128,12 @@ async def to_read(session: AsyncSession, *, tenant_id: uuid.UUID, payable: Payab
         issue_date=payable.issue_date,
         due_date=payable.due_date if payable.due_date_known else None,
         total=payable.total,
+        net_purchase_amount=(
+            Decimal("0.00") if payable.status == "VOID" else payable.total - sum(
+                (item.amount for item in active if item.movement_type == "CREDIT_NOTE"),
+                Decimal("0.00"),
+            )
+        ),
         open_amount=open_amount,
         currency=payable.currency,
         status=_public_status(payable, open_amount),

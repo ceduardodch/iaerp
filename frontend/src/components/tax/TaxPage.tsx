@@ -22,6 +22,37 @@ import { fiscalYear } from '../../utils/annualDocuments'
 import { AnnualFiledTable } from './AnnualFiledTable'
 import './TaxPage.css'
 
+function fiscalCents(value: string): bigint {
+  const [whole, fraction = ''] = value.split('.')
+  return BigInt(whole + fraction.padEnd(2, '0'))
+}
+
+function formatCents(value: bigint): string {
+  const magnitude = value < 0n ? -value : value
+  return `${value < 0n ? '-' : ''}${magnitude / 100n}.${String(magnitude % 100n).padStart(2, '0')}`
+}
+
+function groupPurchasesBySupplier(documents: TaxFiscalDocument[]) {
+  type Supplier = { key: string; name: string; identification: string; cents: bigint; preliminary: number; items: TaxFiscalDocument[] }
+  const suppliers = new Map<string, Supplier>()
+  for (const document of documents) {
+    const identification = document.counterpartyIdentification?.trim() ?? ''
+    const name = document.counterpartyName?.trim() || identification || 'Sin proveedor identificado'
+    const key = identification ? `id:${identification}` : `name:${name.toLocaleUpperCase('es')}`
+    const supplier = suppliers.get(key) ?? { key, name, identification, cents: 0n, preliminary: 0, items: [] }
+    if (!document.cancelledAt) {
+      const cents = fiscalCents(document.total)
+      supplier.cents += document.docType === 'NOTA_CREDITO' && cents > 0n ? -cents : cents
+      if (document.isPreliminary) supplier.preliminary++
+    }
+    supplier.items.push(document)
+    suppliers.set(key, supplier)
+  }
+  return [...suppliers.values()].sort((a, b) =>
+    a.cents === b.cents ? a.name.localeCompare(b.name, 'es') || a.key.localeCompare(b.key) : (a.cents > b.cents ? -1 : 1),
+  )
+}
+
 const MONTHS = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
@@ -511,6 +542,88 @@ export function TaxPage({
     return window.confirm(message)
   }
 
+  function renderDocument(document: TaxFiscalDocument) {
+    return (
+      <article className="tax-document-card" key={document.id}>
+        <header className="tax-document-header">
+          <div>
+            <span className="tax-document-direction">
+              {document.direction === 'EMITIDO' ? 'Emitido' : 'Recibido'}
+            </span>
+            <h3>{DOCUMENT_TYPE_LABELS[document.docType] ?? document.docType} · {document.issueDate}</h3>
+            <p>{document.counterpartyName ?? document.counterpartyIdentification ?? 'Sin contraparte'}</p>
+            {(document.analyticAssignments ?? []).length ? <p className="tax-document-tags">{document.analyticAssignments.map((assignment) => `${assignment.classificationName}: ${assignment.path.map((part) => part.name).join(' / ')}`).join(' · ')}</p> : null}
+          </div>
+          {document.cancelledAt ? (
+            <ErpStatusBadge tone="neutral">Anulado</ErpStatusBadge>
+          ) : document.isPreliminary ? (
+            <ErpStatusBadge tone="warning">Preliminar</ErpStatusBadge>
+          ) : (
+            <ErpStatusBadge tone="success">Confirmado</ErpStatusBadge>
+          )}
+        </header>
+
+        <dl className="tax-document-amounts">
+          <div><dt>Base</dt><dd>${document.subtotal}</dd></div>
+          <div><dt>IVA</dt><dd>${document.taxTotal}</dd></div>
+          <div className="tax-document-total"><dt>Total</dt><dd>${document.total}</dd></div>
+        </dl>
+
+        <div className="tax-document-identifiers">
+          <div>
+            <span>ID IAERP</span>
+            <code>{document.id}</code>
+            <ErpButton
+              variant="ghost"
+              aria-label={`Copiar ID IAERP ${document.id}`}
+              onClick={() => void copyValue(`document-${document.id}`, document.id)}
+            >
+              {copiedField === `document-${document.id}` ? 'Copiado' : 'Copiar ID'}
+            </ErpButton>
+          </div>
+          <div>
+            <span>Clave SRI</span>
+            <code>{document.accessKey ?? 'Sin clave en la evidencia'}</code>
+          </div>
+          <div>
+            <span>Forma de pago</span>
+            <strong>
+              {(document.paymentMethods ?? []).map((method) => (
+                method === '20' ? 'Transferencia' : `Código ${method}`
+              )).join(', ') || 'Sin respaldo XML'}
+            </strong>
+          </div>
+        </div>
+
+        <div className="tax-document-actions">
+          <ErpButton
+            variant="ghost"
+            aria-expanded={openDossierId === document.id}
+            aria-label={`Ver historia del comprobante ${document.accessKey ?? document.id}`}
+            onClick={() =>
+              setOpenDossierId(openDossierId === document.id ? null : document.id)
+            }
+          >
+            {openDossierId === document.id ? 'Ocultar historia' : 'Ver historia'}
+          </ErpButton>
+        </div>
+        {openDossierId === document.id ? (
+          <div className="tax-document-dossier">
+            {dossierQuery.isPending ? (
+              <p className="fine-print">Cargando historia…</p>
+            ) : dossierQuery.data ? (
+              <DossierView dossier={dossierQuery.data} />
+            ) : (
+              <p className="form-error">
+                {dossierQuery.error?.message ?? 'No se pudo cargar la historia.'}
+              </p>
+            )}
+          </div>
+        ) : null}
+      </article>
+    )
+  }
+
   const summary = ivaQuery.data
   const pendingReceived = (documentsQuery.data ?? []).filter(document =>
     document.direction === 'RECIBIDO' && document.isPreliminary,
@@ -549,7 +662,7 @@ export function TaxPage({
       {
         key: 'purchases',
         title: 'Compras recibidas',
-        description: 'Facturas, liquidaciones y notas recibidas de proveedores.',
+        description: 'Total con IVA por proveedor, de mayor a menor. Las notas de crédito se restan.',
         matches: (document: TaxFiscalDocument) => document.direction === 'RECIBIDO' && document.docType !== 'RETENCION',
       },
       {
@@ -577,6 +690,11 @@ export function TaxPage({
     }
     return groups
   }, [documentsQuery.data])
+
+  const purchaseSuppliers = useMemo(
+    () => groupPurchasesBySupplier(documentGroups.find(group => group.key === 'purchases')?.items ?? []),
+    [documentGroups],
+  )
 
   const visibleDocumentGroups = useMemo(() => {
     if (!groupByClassificationId) return documentGroups
@@ -1292,87 +1410,22 @@ export function TaxPage({
                       <small>{group.description}</small>
                     </span>
                     <span className="tax-document-group-metrics">
-                      {group.items.length} doc. · ${group.items.reduce((total, document) => total + Number(document.total), 0).toFixed(2)}
+                      {group.items.length} doc. · ${group.key === 'purchases' ? formatCents(purchaseSuppliers.reduce((total, supplier) => total + supplier.cents, 0n)) : group.items.reduce((total, document) => total + Number(document.total), 0).toFixed(2)}
                     </span>
                   </summary>
                   <div className="tax-document-list">
-                  {group.items.map((document) => (
-                <article className="tax-document-card" key={document.id}>
-                  <header className="tax-document-header">
-                    <div>
-                      <span className="tax-document-direction">
-                        {document.direction === 'EMITIDO' ? 'Emitido' : 'Recibido'}
-                      </span>
-                      <h3>{DOCUMENT_TYPE_LABELS[document.docType] ?? document.docType} · {document.issueDate}</h3>
-                      <p>{document.counterpartyName ?? document.counterpartyIdentification ?? 'Sin contraparte'}</p>
-                      {(document.analyticAssignments ?? []).length ? <p className="tax-document-tags">{document.analyticAssignments.map((assignment) => `${assignment.classificationName}: ${assignment.path.map((part) => part.name).join(' / ')}`).join(' · ')}</p> : null}
-                    </div>
-                    {document.isPreliminary ? (
-                      <ErpStatusBadge tone="warning">Preliminar</ErpStatusBadge>
-                    ) : (
-                      <ErpStatusBadge tone="success">Confirmado</ErpStatusBadge>
-                    )}
-                  </header>
-
-                  <dl className="tax-document-amounts">
-                    <div><dt>Base</dt><dd>${document.subtotal}</dd></div>
-                    <div><dt>IVA</dt><dd>${document.taxTotal}</dd></div>
-                    <div className="tax-document-total"><dt>Total</dt><dd>${document.total}</dd></div>
-                  </dl>
-
-                  <div className="tax-document-identifiers">
-                    <div>
-                      <span>ID IAERP</span>
-                      <code>{document.id}</code>
-                      <ErpButton
-                        variant="ghost"
-                        aria-label={`Copiar ID IAERP ${document.id}`}
-                        onClick={() => void copyValue(`document-${document.id}`, document.id)}
-                      >
-                        {copiedField === `document-${document.id}` ? 'Copiado' : 'Copiar ID'}
-                      </ErpButton>
-                    </div>
-                    <div>
-                      <span>Clave SRI</span>
-                      <code>{document.accessKey ?? 'Sin clave en la evidencia'}</code>
-                    </div>
-                    <div>
-                      <span>Forma de pago</span>
-                      <strong>
-                        {(document.paymentMethods ?? []).map((method) => (
-                          method === '20' ? 'Transferencia' : `Código ${method}`
-                        )).join(', ') || 'Sin respaldo XML'}
-                      </strong>
-                    </div>
-                  </div>
-
-                  <div className="tax-document-actions">
-                    <ErpButton
-                      variant="ghost"
-                      aria-expanded={openDossierId === document.id}
-                      aria-label={`Ver historia del comprobante ${document.accessKey ?? document.id}`}
-                      onClick={() =>
-                        setOpenDossierId(openDossierId === document.id ? null : document.id)
-                      }
-                    >
-                      {openDossierId === document.id ? 'Ocultar historia' : 'Ver historia'}
-                    </ErpButton>
-                  </div>
-                  {openDossierId === document.id ? (
-                    <div className="tax-document-dossier">
-                      {dossierQuery.isPending ? (
-                        <p className="fine-print">Cargando historia…</p>
-                      ) : dossierQuery.data ? (
-                        <DossierView dossier={dossierQuery.data} />
-                      ) : (
-                        <p className="form-error">
-                          {dossierQuery.error?.message ?? 'No se pudo cargar la historia.'}
-                        </p>
-                      )}
-                    </div>
-                  ) : null}
-                </article>
-                  ))}
+                    {group.key === 'purchases' ? purchaseSuppliers.map(supplier => (
+                      <details className="tax-document-group" key={supplier.key}>
+                        <summary>
+                          <span><strong>{supplier.name}</strong><small>{supplier.identification}</small></span>
+                          <span className="tax-document-group-metrics">
+                            {supplier.items.length} doc. · ${formatCents(supplier.cents)}
+                            {supplier.preliminary > 0 && <small>{supplier.preliminary} preliminar(es)</small>}
+                          </span>
+                        </summary>
+                        <div className="tax-document-list">{supplier.items.map(renderDocument)}</div>
+                      </details>
+                    )) : group.items.map(renderDocument)}
                   </div>
                 </details>
               ))}

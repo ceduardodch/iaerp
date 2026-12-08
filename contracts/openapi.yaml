@@ -6697,6 +6697,9 @@ components:
           format: date
         total:
           $ref: "#/components/schemas/PositiveDecimal"
+        netPurchaseAmount:
+          type: [string, "null"]
+          description: Total de compra menos notas de crédito aplicadas vigentes. Cero en una compra anulada.
         openAmount:
           $ref: "#/components/schemas/NonNegativeDecimal"
         currency:

@@ -501,6 +501,7 @@ export type Payable = {
   issueDate: string
   dueDate: string | null
   total: string
+  netPurchaseAmount?: string | null
   openAmount: string
   currency: 'USD'
   status: PayableStatus
@@ -1412,6 +1413,7 @@ export type TaxXmlRecoveryJob = {
 }
 
 export type TaxFiscalDocument = {
+  cancelledAt?: string | null
   isIssuedPurchase?: boolean
   id: string
   direction: 'EMITIDO' | 'RECIBIDO'

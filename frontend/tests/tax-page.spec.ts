@@ -585,7 +585,8 @@ test('separa la retención de renta del IVA mensual', async ({ page }) => {
 test('separa cada comprobante y muestra su ID IAERP', async ({ page }) => {
   await expect(page.getByText('Compras recibidas', { exact: true })).toBeVisible()
   await expect(page.getByText('Retenciones recibidas', { exact: true })).toBeVisible()
-  await page.locator('details').filter({ hasText: 'Compras recibidas' }).locator('summary').click()
+  await page.locator('summary').filter({ hasText: 'Compras recibidas' }).click()
+  await page.locator('summary').filter({ hasText: 'PROVEEDOR DEMO' }).click()
   await page.locator('details').filter({ hasText: 'Retenciones recibidas' }).locator('summary').click()
   const retentionCard = page.locator('article').filter({ hasText: 'Retención' })
   await expect(retentionCard).toContainText('Preliminar')
@@ -803,7 +804,8 @@ test('despliega la historia del comprobante con retención y cobro', async ({ pa
     },
   }))
 
-  await page.locator('details').filter({ hasText: 'Compras recibidas' }).locator('summary').click()
+  await page.locator('summary').filter({ hasText: 'Compras recibidas' }).click()
+  await page.locator('summary').filter({ hasText: 'PROVEEDOR DEMO' }).click()
   await page.getByRole('button', { name: /Ver historia del comprobante/ }).first().click()
 
   const dossier = page.locator('.tax-dossier')
@@ -936,4 +938,29 @@ test('exige acuse de IVA para registrar la declaración externa sin generar ATS'
   await expect.poll(() => filingBody).toEqual({
     confirmed: true, targetStatus: 'DECLARADO', externalFilingEvidenceId: 'demo-evidence',
   })
+})
+
+test('ordena proveedores por compras netas con IVA y agrupa por identificación', async ({ page }) => {
+  const documents = [
+    { ...demoInvoice, id: 'a', counterpartyName: 'Alfa', counterpartyIdentification: '001', total: '100.00' },
+    { ...demoInvoice, id: 'b', isPreliminary: true, counterpartyName: 'Beta', counterpartyIdentification: '002', total: '90.00' },
+    { ...demoInvoice, id: 'e', counterpartyName: 'Alfa', counterpartyIdentification: '001', total: '999.99', cancelledAt: '2026-01-01T12:00:00Z' },
+    { ...demoInvoice, id: 'c', counterpartyName: 'ALFA', counterpartyIdentification: '001', total: '5.00' },
+    { ...demoInvoice, id: 'd', counterpartyName: 'Alfa', counterpartyIdentification: '001', total: '20.25', docType: 'NOTA_CREDITO' },
+  ]
+  await page.route(`**/api/v1/tax/periods/${PERIOD_ID}/documents`, route => route.fulfill({ json: documents }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await navigateToSection(page, 'Tributario')
+  await openMonthlyTools(page)
+  const purchases = page.locator('details.tax-document-group').filter({ has: page.getByText('Compras recibidas', { exact: true }) })
+  await expect(purchases.locator(':scope > summary')).toContainText('$174.75')
+  await purchases.locator(':scope > summary').click()
+  const suppliers = purchases.locator('details > summary')
+  await expect(suppliers).toHaveCount(2)
+  await expect(suppliers.nth(0)).toContainText('Beta')
+  await expect(suppliers.nth(1)).toContainText('4 doc. · $84.75')
+  await suppliers.nth(1).click()
+  await expect(purchases.locator('article:visible')).toHaveCount(4)
+  await expect(purchases.getByText('Anulado', { exact: true })).toBeVisible()
 })
