@@ -29,6 +29,7 @@ export function ReadingPanel({ token, tenantId, detail, document, name, canConfi
   const wrongMonth = reading?.periodMismatch || !!month && /^\d{4}-\d{2}$/.test(detail.periodLabel) && month !== detail.periodLabel
   const isNewDeclaration = availableDocuments(detail, 'DECLARATION').some(d => d.id === document.id)
   const hasReceipt = availableDocuments(detail, 'RECEIPT').some(d => d.sha256 !== document.sha256)
+  const blockedReceipts = detail.documents.filter(d => d.role === 'RECEIPT' && d.confirmationBlocked)
   return <ErpPanel title="Ficha del PDF">
     <div className="regulatory-reading">
       <strong>{name}</strong>
@@ -54,7 +55,9 @@ export function ReadingPanel({ token, tenantId, detail, document, name, canConfi
         {wrongMonth && <p role="status">El PDF indica {month} y el expediente corresponde a {detail.periodLabel}. Revisa el período antes de registrar la presentación.</p>}
         {canConfirm && usable && isNewDeclaration && !wrongMonth && !ambiguousFiling(reading) && (hasReceipt
           ? <ErpButton variant="primary" onClick={() => onReview(reading)}>Revisar y confirmar</ErpButton>
-          : <p>Adjunta el acuse de esta presentación para confirmar los valores.</p>)}
+          : <p>{blockedReceipts.length
+            ? 'Revisa el período y la fecha de los acuses observados: ' + blockedReceipts.map(d => d.filename).join(', ') + '. Adjunta el acuse que corresponda a esta presentación.'
+            : 'Adjunta el acuse de esta presentación para confirmar los valores.'}</p>)}
       </>}
     </div>
   </ErpPanel>
