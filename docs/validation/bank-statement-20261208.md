@@ -77,3 +77,23 @@ Pasaron 28 pruebas Node, con tres nuevas de recuperación, cuatro de aislamiento
 MinIO de CI y validación Compose con valores sintéticos. Los tres controles nuevos
 se ejecutan en el job de configuración que condiciona la publicación. Pendientes
 CI de la recuperación, Coolify y comprobación del servicio publicado.
+
+## Coordinación e integración
+
+Al preparar el envío, `release` ya contenía el trabajo de lectura de expedientes
+del PR 126 (`62614be`). Git rechazó un envío no fast-forward sin sobrescribirlo.
+El usuario indicó que pausaría el otro chat y que continuara esta entrega. El
+merge `6bb2c32` conserva ambos trabajos y no modifica las tres fuentes bancarias.
+
+Revisión del conjunto: plataforma verificó 94 pruebas, incluidas las 14 bancarias,
+y tres sondas de descarga XML y límites de PDF. Dominio/QA verificó 93 pruebas
+de expedientes, resúmenes, permisos y banco, con ocho negativos propios. UI pasó
+26 recorridos regulatorios y cuatro independientes, build/types y lint. Sin P0/P1
+abiertos. El código de aplicación coincide con `62614be`, cuyo backend de CI pasó
+1.255 pruebas y 30 omisiones previas. La recuperación sólo cambia la referencia y
+política de imagen de MinIO y añade su prueba al job de configuración de despliegue.
+
+Límites de revisión: queda como P2 alinear el nombre accesible «Abrir página» con
+el texto visible «Ver pág.» del visor. También se observó como P2 defensivo un
+histórico corrupto con año del expediente distinto del período vinculado; las
+rutas vigentes no generan esa relación. No se alteraron datos históricos reales.
