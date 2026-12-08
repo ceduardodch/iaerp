@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 
 import { apiRequest, idempotencyKey, type TaxEvidence, type TenantContext } from '../../api'
 import { ErpButton, ErpDataTable, ErpEmptyState, ErpFormPanel, ErpPanel, ErpStatusBadge } from '../erp'
-import { availableDocuments, casePath, documentRoles, readingField, save, type PdfReading, type CaseDetail, type DocumentEntry, type DisplayNames, type Filing } from './regulatory'
+import { ambiguousFiling, availableDocuments, casePath, documentRoles, readingField, save, type PdfReading, type CaseDetail, type DocumentEntry, type DisplayNames, type Filing } from './regulatory'
 
 import { ReadingPanel } from './ReadingPanel'
 import { OpenSourcePage } from './SourcePage'
@@ -221,11 +221,16 @@ export function CaseContents({ token, context, detail: storedDetail, names, rena
   const [selectedId, setSelectedId] = useState('')
   const [draft, setDraft] = useState<PdfReading>()
   const [batchComplete, setBatchComplete] = useState(true)
-  const [identities, setIdentities] = useState<Record<string, DocumentEntry['identityStatus']>>({})
-  const onRead = useCallback((reading: PdfReading) => setIdentities(previous =>
-    previous[reading.documentId] === reading.identityStatus ? previous : { ...previous, [reading.documentId]: reading.identityStatus }), [])
-  const detail = { ...storedDetail, documents: storedDetail.documents.map(doc =>
-    ({ ...doc, identityStatus: identities[doc.id] ?? doc.identityStatus })) }
+  const [checks, setChecks] = useState<Record<string, Pick<DocumentEntry, 'identityStatus' | 'confirmationBlocked'>>>({})
+  const onRead = useCallback((reading: PdfReading) => {
+    const confirmationBlocked = reading.periodMismatch || ambiguousFiling(reading)
+    setChecks(previous => {
+      const existing = previous[reading.documentId]
+      if (existing?.identityStatus === reading.identityStatus && existing.confirmationBlocked === confirmationBlocked) return previous
+      return { ...previous, [reading.documentId]: { identityStatus: reading.identityStatus, confirmationBlocked } }
+    })
+  }, [])
+  const detail = { ...storedDetail, documents: storedDetail.documents.map(doc => ({ ...doc, ...checks[doc.id] })) }
   const selected = documentsToRead.find(doc => doc.id === selectedId)
   function openDocument(doc: DocumentEntry) {
     setDocumentsToRead([doc])

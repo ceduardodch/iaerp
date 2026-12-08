@@ -234,13 +234,14 @@ async def link_fiscal_period(
     case_id: uuid.UUID, data: FiscalMonthLink, session: Session, context: Writer, key: Key
 ) -> dict[str, object]:
     async def link() -> tuple[str, dict[str, object]]:
-        case = await regulatory.link_fiscal_period(session, context, case_id, data.fiscal_month)
+        case = await regulatory.link_fiscal_period(session, context, case_id, data)
         return str(case.id), case.model_dump(mode="json")
 
     return await execute_idempotent(
         session, context=context, operation="regulatory.fiscal_period.link",
         idempotency_key=key, request_payload={"case": str(case_id), **data.model_dump(mode="json")},
         action="regulatory.fiscal_period.linked", entity_type="regulatory_case", callback=link,
+        audit_details=data.model_dump(mode="json", exclude_none=True),
     )
 
 

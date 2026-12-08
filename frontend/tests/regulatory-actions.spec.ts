@@ -261,3 +261,19 @@ test('la lectura de otro mes mantiene el aviso y no permite confirmar en el per�
   await expect(page.getByRole('button', { name: 'Revisar y confirmar' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Presentación pendiente' })).toBeVisible()
 })
+
+
+test('el contador revisa fechas ambiguas sin poder confirmar esa declaración', async ({ page }) => {
+  await setup(page)
+  const document = fixtureDoc('98989898-9898-4898-8898-989898989898', 'fechas.pdf', 'DECLARATION')
+  const receipt = fixtureDoc('78787878-7878-4878-8878-787878787878', 'acuse.pdf', 'RECEIPT')
+  await page.route(caseApi, route => route.fulfill({ json: { ...entry, documents: [document, receipt], filings: [] } }))
+  await page.route(caseApi + '/documents/' + document.id + '/reading', route => route.fulfill({ json: {
+    ...reading(document.id), conflictingFields: ['filedOn'], status: 'PARTIAL',
+  } }))
+  await openEntry(page)
+  await page.getByRole('button', { name: 'Leer documento ' + document.filename }).click()
+  await expect(page.getByText(/períodos fiscales contradictorios/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Revisar y confirmar' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Registrar presentación' })).toBeDisabled()
+})

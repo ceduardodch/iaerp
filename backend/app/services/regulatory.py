@@ -28,6 +28,7 @@ from app.schemas.regulatory import (
     DocumentRole,
     FilingCreate,
     FilingRead,
+    FiscalMonthLink,
     RegulatoryDocumentReading,
 )
 from app.services import regulatory_month, storage
@@ -385,7 +386,13 @@ def require_filing_responsible(context: AuthContext) -> None:
         raise HTTPException(403, "La confirmación requiere un responsable autorizado.")
 
 
-def _verify_filing_date(reading: RegulatoryDocumentReading, filed_on: date) -> None:
+def _verify_filing_metadata(reading: RegulatoryDocumentReading, filed_on: date) -> None:
+    if "period" in reading.conflicting_fields or "filedOn" in reading.conflicting_fields:
+        raise HTTPException(
+            422,
+            "El PDF contiene períodos o fechas de presentación contradictorios. "
+            "Usa el respaldo de una sola presentación.",
+        )
     for field in reading.fields:
         if field.key == "filedOn" and field.value != filed_on.isoformat():
             raise HTTPException(
@@ -399,17 +406,25 @@ async def link_fiscal_period(
     session: AsyncSession,
     context: AuthContext,
     case_id: uuid.UUID,
-    month: int,
+    data: FiscalMonthLink,
 ) -> CaseRead:
     require_filing_responsible(context)
     case = await _case(session, context, case_id, lock=True)
-    await regulatory_month.link_iva_month(session, context, case, month)
     # Only the current version supplies this month's reported amounts.
     filing = await session.scalar(
         select(RegulatoryFiling)
         .where(RegulatoryFiling.tenant_id == context.tenant_id, RegulatoryFiling.case_id == case_id)
         .order_by(RegulatoryFiling.version.desc())
         .limit(1)
+    )
+    if data.selected_filing_id and (not filing or filing.id != data.selected_filing_id):
+        raise HTTPException(409, "La presentación elegida no es la vigente del expediente.")
+    await regulatory_month.link_iva_month(
+        session,
+        context,
+        case,
+        data.fiscal_month,
+        confirmed_same_day_choice=data.selected_filing_id is not None,
     )
     if filing:
         for document_id in (filing.declaration_document_id, filing.receipt_document_id):
@@ -418,7 +433,7 @@ async def link_fiscal_period(
                 raise HTTPException(
                     422, "Verifica el RUC y el mes en los respaldos de la presentación vigente."
                 )
-            _verify_filing_date(reading, filing.filed_on)
+            _verify_filing_metadata(reading, filing.filed_on)
     return _summary(case, filing is not None)
 
 
@@ -503,7 +518,7 @@ async def register_filing(
             raise HTTPException(422, "Verifica el RUC en el documento fuente antes de confirmar.")
         if reading.period_mismatch:
             raise HTTPException(422, "El período del PDF no coincide con el del expediente.")
-        _verify_filing_date(reading, data.filed_on)
+        _verify_filing_metadata(reading, data.filed_on)
         # Repair provenance for documents uploaded before all taxpayer labels were recognized.
         docs[did].source_ruc = tenant_ruc
     if docs[data.declaration_document_id].evidence_id == docs[data.receipt_document_id].evidence_id:

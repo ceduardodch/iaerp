@@ -52,8 +52,11 @@ class DeclaredAmount(RegulatoryModel):
     page: int = Field(ge=1, le=1000)
 
 
+FieldKey = Literal["ruc", "company", "authority", "period", "filedOn", "reference"]
+
+
 class RegulatoryPdfField(RegulatoryModel):
-    key: Literal["ruc", "company", "authority", "period", "filedOn", "reference"]
+    key: FieldKey
     label: str
     value: str
     page: int = Field(ge=1, le=1000)
@@ -63,6 +66,7 @@ class RegulatoryPdfExtraction(RegulatoryModel):
     status: Literal["READABLE", "PARTIAL", "UNREADABLE", "MISMATCH"]
     page_count: int = Field(ge=0, le=1000)
     fields: list[RegulatoryPdfField] = Field(default_factory=list)
+    conflicting_fields: list[FieldKey] = Field(default_factory=list)
     amounts: list[DeclaredAmount] = Field(default_factory=list, max_length=150)
     warnings: list[str] = Field(default_factory=list)
 
@@ -86,6 +90,18 @@ class FilingBase(RegulatoryModel):
 
 class FiscalMonthLink(RegulatoryModel):
     fiscal_month: int = Field(ge=1, le=12)
+    selected_filing_id: uuid.UUID | None = None
+    selection_reason: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def check_choice(self) -> Self:
+        if self.selection_reason is not None:
+            self.selection_reason = self.selection_reason.strip()
+            if not self.selection_reason:
+                raise ValueError("Indica el respaldo que justifica la elección.")
+        if bool(self.selected_filing_id) != bool(self.selection_reason):
+            raise ValueError("La selección requiere la presentación y el motivo.")
+        return self
 
 
 class FilingCreate(FilingBase):

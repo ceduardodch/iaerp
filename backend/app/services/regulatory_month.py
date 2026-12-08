@@ -96,6 +96,8 @@ async def link_iva_month(
     context: AuthContext,
     case: RegulatoryCase,
     month: int,
+    *,
+    confirmed_same_day_choice: bool = False,
 ) -> None:
     if (
         case.authority != "SRI"
@@ -164,11 +166,17 @@ async def link_iva_month(
             .all()
         )
         current_date = dates.pop(case.id, None)
-        if any(current_date is None or other_date >= current_date for other_date in dates.values()):
+        if any(current_date is None or other_date > current_date for other_date in dates.values()):
             raise HTTPException(
                 409,
                 "Hay una presentación confirmada de ese mes en otro expediente. "
                 "Revisa la fecha oficial antes de vincular el mes.",
+            )
+        if current_date in dates.values() and not confirmed_same_day_choice:
+            raise HTTPException(
+                409,
+                "Hay presentaciones confirmadas con la misma fecha. Revisa sus acuses, "
+                "elige el expediente vigente e indica qué respaldo justifica la elección.",
             )
     case.tax_period_id = period.id
     await session.flush()

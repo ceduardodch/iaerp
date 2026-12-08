@@ -3964,6 +3964,19 @@ components:
           maximum: 12.0
           minimum: 1.0
           title: Fiscalmonth
+        selectedFilingId:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Selectedfilingid
+        selectionReason:
+          anyOf:
+          - type: string
+            minLength: 1
+            maxLength: 500
+          - type: 'null'
+          title: Selectionreason
       additionalProperties: false
       type: object
       required:
@@ -3989,6 +4002,18 @@ components:
             $ref: '#/components/schemas/RegulatoryPdfField'
           type: array
           title: Fields
+        conflictingFields:
+          items:
+            type: string
+            enum:
+            - ruc
+            - company
+            - authority
+            - period
+            - filedOn
+            - reference
+          type: array
+          title: Conflictingfields
         amounts:
           items:
             $ref: '#/components/schemas/DeclaredAmount-Output'

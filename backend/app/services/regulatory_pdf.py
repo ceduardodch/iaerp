@@ -6,13 +6,17 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
-from typing import Literal, cast
+from typing import cast
 
 from pypdf import PdfReader
 
-from app.schemas.regulatory import DeclaredAmount, RegulatoryPdfExtraction, RegulatoryPdfField
+from app.schemas.regulatory import (
+    DeclaredAmount,
+    FieldKey,
+    RegulatoryPdfExtraction,
+    RegulatoryPdfField,
+)
 
-FieldKey = Literal["ruc", "company", "authority", "period", "filedOn", "reference"]
 _LABELS: dict[FieldKey, str] = {
     "ruc": "RUC del contribuyente",
     "company": "Razón social",
@@ -219,12 +223,14 @@ def read_regulatory_pdf(data: bytes) -> RegulatoryPdfExtraction:
     if any(not text.strip() for text in pages):
         warnings.append("Hay páginas sin texto legible. Revisa esas páginas en el PDF original.")
     metadata = []
+    conflicting_fields = []
     for key, label in _LABELS.items():
         values = fields[key]
         if len(values) == 1:
             value, number = next(iter(values.items()))
             metadata.append(RegulatoryPdfField(key=key, label=label, value=value, page=number))
         elif values:
+            conflicting_fields.append(key)
             warnings.append(f"{label}: se encontraron varios valores. Revisa el original.")
     for code in conflicting_codes:
         amounts.pop(code, None)
@@ -245,6 +251,7 @@ def read_regulatory_pdf(data: bytes) -> RegulatoryPdfExtraction:
         status="PARTIAL" if warnings else "READABLE",
         page_count=count,
         fields=metadata,
+        conflicting_fields=conflicting_fields,
         amounts=list(amounts.values())[:150],
         warnings=warnings,
     )

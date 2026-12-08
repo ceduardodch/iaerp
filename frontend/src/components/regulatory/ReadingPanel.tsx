@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiRequest } from '../../api'
 import { ErpButton, ErpDataTable, ErpPanel, ErpStatusBadge } from '../erp'
 import { OpenSourcePage } from './SourcePage'
-import { availableDocuments, casePath, readingField, type CaseDetail, type DocumentEntry, type PdfReading } from './regulatory'
+import { ambiguousFiling, availableDocuments, casePath, readingField, type CaseDetail, type DocumentEntry, type PdfReading } from './regulatory'
 
 export function ReadingPanel({ token, tenantId, detail, document, name, canConfirm, onReview, onRead }: {
   token: string; tenantId: string; detail: CaseDetail; document: DocumentEntry; name: string
@@ -50,8 +50,9 @@ export function ReadingPanel({ token, tenantId, detail, document, name, canConfi
           columns={[{ header: 'Casillero', cell: a => a.code + ' · ' + a.label },
             { header: 'Importe USD', cell: a => a.amount }, { header: 'Página', cell: a => <OpenSourcePage token={token} caseId={detail.id} documentId={document.id} page={a.page} /> }]} />}
         {!!reading.warnings?.length && <ul>{reading.warnings.map(w => <li key={w}>{w}</li>)}</ul>}
+        {ambiguousFiling(reading) && <p role="status">El PDF contiene fechas de presentación o períodos fiscales contradictorios. Para confirmar, adjunta un respaldo que identifique una única presentación.</p>}
         {wrongMonth && <p role="status">El PDF indica {month} y el expediente corresponde a {detail.periodLabel}. Revisa el período antes de registrar la presentación.</p>}
-        {canConfirm && usable && isNewDeclaration && !wrongMonth && (hasReceipt
+        {canConfirm && usable && isNewDeclaration && !wrongMonth && !ambiguousFiling(reading) && (hasReceipt
           ? <ErpButton variant="primary" onClick={() => onReview(reading)}>Revisar y confirmar</ErpButton>
           : <p>Adjunta el acuse de esta presentación para confirmar los valores.</p>)}
       </>}

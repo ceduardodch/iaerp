@@ -130,3 +130,57 @@ async def test_historical_confirmation_can_be_linked_and_cannot_move_months(clie
         assert versions.all() == [1]
     detail = await client.get(path, headers=auth(token))
     assert len(detail.json()["documents"]) == 4
+
+
+async def test_accountant_resolves_same_day_legacy_filings_with_recorded_choice(client, objects):
+    token = await token_for(client, "a@iaerp.local", TENANT_A, TAX_SCOPES)
+    cases, filings = [], []
+    for month in (9, 10):
+        case = await create_case(client, token, periodLabel=f"Archivo {month}")
+        path = f"{CASES}/{case['id']}"
+        declaration = await attach(client, token, case["id"], "DECLARATION", f"f-{month}.pdf")
+        receipt = await attach(client, token, case["id"], "RECEIPT", f"r-{month}.pdf")
+        filed = await client.post(
+            path + "/filings",
+            headers=mutation(token),
+            json={
+                "subjectRuc": "1799999999001",
+                "reference": f"QA-{month}",
+                "filedOn": "2026-11-09",
+                "fiscalMonth": month,
+                "declarationDocumentId": declaration["id"],
+                "receiptDocumentId": receipt["id"],
+                "amounts": [{"code": "419", "label": "Ventas", "amount": str(month), "page": 1}],
+            },
+        )
+        assert filed.status_code == 201, filed.text
+        filings.append(filed.json()["id"])
+        cases.append(case["id"])
+    async with SessionFactory() as session, session.begin():
+        for case_id, label in zip(cases, ("Octubre", "2026-10"), strict=True):
+            stored = await session.get(RegulatoryCase, uuid.UUID(case_id))
+            stored.tax_period_id = None
+            stored.period_label = label
+
+    endpoint = f"{CASES}/{cases[1]}/fiscal-period"
+    base = {"fiscalMonth": 10}
+    for choice, status in [
+        ({}, 409),
+        ({"selectedFilingId": filings[1]}, 422),
+        ({"selectedFilingId": filings[0], "selectionReason": "Acuse"}, 409),
+        (
+            {
+                "selectedFilingId": filings[1],
+                "selectionReason": "El acuse identifica la sustitutiva.",
+            },
+            200,
+        ),
+    ]:
+        response = await client.post(endpoint, headers=mutation(token), json=base | choice)
+        assert response.status_code == status, response.text
+    inactive = await client.get(f"{CASES}/{cases[0]}", headers=auth(token))
+    assert (
+        inactive.json()["taxPeriodId"] is None and inactive.json()["filings"][0]["id"] == filings[0]
+    )
+    summary = (await _summary(TENANT_A, start=10, end=10)).months[0]
+    assert summary.filed_amounts.fields[0].amount == 10
