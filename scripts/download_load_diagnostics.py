@@ -48,6 +48,11 @@ KNOWN_CLASSES = frozenset(
         "RecoveryEvidenceRejectedError",
         "ParseError",
         "UnexpectedError",
+        "Error",
+        "RangeError",
+        "ReferenceError",
+        "SyntaxError",
+        "UnknownError",
     }
 )
 STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2}T[\d:.]+Z)\s+(.*)$")
@@ -76,12 +81,10 @@ KNOWN_CODES = frozenset(
 )
 
 
-def application_causes():
+def _literal_causes(relative_path):
     """Lee solo el diccionario literal del catálogo local, sin importar la app."""
-    path = (
-        Path(__file__).resolve().parents[1] / "backend/app/services/tax/load_errors.py"
-    )
-    tree = ast.parse(path.read_text())
+    path = Path(__file__).resolve().parents[1] / relative_path
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "MESSAGES"
@@ -95,8 +98,19 @@ def application_causes():
     raise RuntimeError("No se encontró el catálogo seguro de causas")
 
 
+def application_causes():
+    """Catálogo de las cargas tributarias, separado del registro general."""
+    return _literal_causes("backend/app/services/tax/load_errors.py")
+
+
+def general_application_causes():
+    """Catálogo general: API, worker e interfaz. No ejecuta código de la app."""
+    return _literal_causes("backend/app/services/application_errors.py")
+
+
 def summarize(raw):
     causes = application_causes()
+    general_causes = None
     records = []
     counts = collections.Counter()
     lines = raw.splitlines()
@@ -144,6 +158,11 @@ def summarize(raw):
         if structured:
             source = structured.get("source")
             stage = structured.get("stage")
+            event = structured.get("event")
+            if event in ("app.error", "tax.load.failed"):
+                record["event"] = event
+            if level in ("error", "critical", "warning", "warn"):
+                record["level"] = level
             if source in (
                 "XML_RECOVERY",
                 "EVIDENCE_UPLOAD",
@@ -151,15 +170,26 @@ def summarize(raw):
                 "RECEIVED_REPORTS",
                 "BULK_APPLY",
                 "BULK_PREVIEW",
+                "API",
+                "WORKER",
+                "FRONTEND",
             ):
                 record["source"] = source
             if stage in ("parse", "validation", "storage", "ingest", "authorization"):
                 record["stage"] = stage
             code = structured.get("error_code")
-            if isinstance(code, str) and code in causes:
+            selected_causes = causes
+            if event == "app.error":
+                if general_causes is None:
+                    general_causes = general_application_causes()
+                selected_causes = general_causes
+            if isinstance(code, str) and code in selected_causes:
                 record["error_code"] = code
                 # Usar el texto local; nunca copiar el mensaje recibido del log.
-                record["message"] = causes[code]
+                record["message"] = selected_causes[code]
+            http_status = structured.get("status_code", structured.get("http_status"))
+            if type(http_status) is int and 100 <= http_status <= 599:
+                record["status_code"] = http_status
             error_id = structured.get("error_id")
             if isinstance(error_id, str) and UUID.fullmatch(error_id):
                 record["error_id"] = error_id

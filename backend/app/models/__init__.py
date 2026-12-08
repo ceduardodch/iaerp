@@ -3,6 +3,7 @@ from app.models.analytics import (
     AnalyticClassification,
     AnalyticClassificationValue,
 )
+from app.models.application_errors import ApplicationError
 from app.models.billing import (
     DocumentArtifact,
     DocumentRelation,
@@ -100,6 +101,7 @@ from app.models.tax import (
 from app.models.tax_load_errors import TaxLoadError
 
 __all__ = [
+    "ApplicationError",
     "TaxLoadError",
     "RegulatoryCase",
     "RegulatoryDocument",

@@ -16,14 +16,11 @@ const queryClient = new QueryClient({
 // del árbol de React (script global, promesa sin catch) no deja ningún
 // rastro con correlation ID.
 window.addEventListener('error', (event) => {
-  const error = event.error instanceof Error ? event.error : new Error(event.message)
-  reportFrontendError(error, 'window.onerror')
+  reportFrontendError(event.error, 'window.onerror')
 })
 
 window.addEventListener('unhandledrejection', (event) => {
-  const reason = event.reason
-  const error = reason instanceof Error ? reason : new Error(String(reason))
-  reportFrontendError(error, 'unhandledrejection')
+  reportFrontendError(event.reason, 'unhandledrejection')
 })
 
 createRoot(document.getElementById('root')!).render(

@@ -2,8 +2,10 @@
 
 import importlib.util
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "diagnostics", Path(__file__).resolve().parents[1] / "download_load_diagnostics.py"
@@ -13,6 +15,133 @@ SPEC.loader.exec_module(diagnostics)
 
 
 class DownloadDiagnosticsTest(unittest.TestCase):
+    def test_catalog_is_read_as_data_without_executing_its_module(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "backend/app/services/application_errors.py"
+            catalog.parent.mkdir(parents=True)
+            catalog.write_text(
+                'raise RuntimeError("MODULE_MUST_NOT_EXECUTE")\n'
+                'MESSAGES = {"HTTP_SERVER_ERROR": "Mensaje fijo y seguro."}\n',
+                encoding="utf-8",
+            )
+            with patch.object(diagnostics, "__file__", str(root / "scripts/export.py")):
+                self.assertEqual(
+                    diagnostics.general_application_causes(),
+                    {"HTTP_SERVER_ERROR": "Mensaje fijo y seguro."},
+                )
+
+    def test_general_application_error_uses_catalog_without_copying_message_or_route(
+        self,
+    ):
+        private = "ConfidentialAccountError_" + "9" * 49
+        line = "2026-12-08T13:00:00.000Z [WARNING/ForkPoolWorker-1] " + json.dumps(
+            {
+                "event": "app.error",
+                "error_code": "HTTP_SERVER_ERROR",
+                "level": "ERROR",
+                "source": "API",
+                "error_type": "HTTPException",
+                "status_code": 503,
+                "message": private,
+                "route": "/api/v1/invoices/" + private,
+                "tenant_id": private,
+                "actor": private,
+                "correlation_id": "11111111-1111-4111-8111-111111111111",
+            }
+        )
+        catalog = {"HTTP_SERVER_ERROR": "El servidor no pudo completar la solicitud."}
+        with patch.object(
+            diagnostics, "general_application_causes", return_value=catalog
+        ):
+            [record] = diagnostics.summarize(line)["records"]
+        self.assertEqual(record["event"], "app.error")
+        self.assertEqual(record["source"], "API")
+        self.assertEqual(record["level"], "error")
+        self.assertEqual(record["status_code"], 503)
+        self.assertEqual(record["message"], catalog["HTTP_SERVER_ERROR"])
+        self.assertEqual(record["error_classes"], ["HTTPException"])
+        self.assertNotIn("route", record)
+        self.assertNotIn(private, json.dumps(record))
+
+    def test_general_catalog_does_not_accept_a_tax_code_or_external_code(self):
+        with patch.object(
+            diagnostics,
+            "general_application_causes",
+            return_value={"HTTP_SERVER_ERROR": "Fallo de la solicitud."},
+        ):
+            for code in ["INVALID_XML", "PrivateTokenError", ["PrivateTokenError"]]:
+                [record] = diagnostics.summarize(
+                    "2026-12-08T13:00:00.000Z "
+                    + json.dumps(
+                        {"event": "app.error", "level": "ERROR", "error_code": code}
+                    )
+                )["records"]
+                self.assertNotIn("error_code", record)
+                self.assertNotIn("message", record)
+                self.assertNotIn("PrivateTokenError", json.dumps(record))
+
+    def test_general_error_preserves_only_bounded_http_status_and_known_source(self):
+        for source in (
+            "WORKER",
+            "FRONTEND",
+            "PrivateTokenError",
+            {"secret": "private"},  # pragma: allowlist secret -- synthetic malformed metadata
+        ):
+            for status in (400, 599, 0, 600, True, "503", {"private": "secret"}):
+                with patch.object(
+                    diagnostics, "general_application_causes", return_value={}
+                ):
+                    [record] = diagnostics.summarize(
+                        "2026-12-08T13:00:00.000Z "
+                        + json.dumps(
+                            {
+                                "event": "app.error",
+                                "level": "WARNING",
+                                "source": source,
+                                "status_code": status,
+                            }
+                        )
+                    )["records"]
+                if isinstance(source, str) and source in ("WORKER", "FRONTEND"):
+                    self.assertEqual(record["source"], source)
+                else:
+                    self.assertNotIn("source", record)
+                if type(status) is int and 100 <= status <= 599:
+                    self.assertEqual(record["status_code"], status)
+                else:
+                    self.assertNotIn("status_code", record)
+
+    def test_real_general_catalog_and_http_status_alias_are_supported(self):
+        catalog = diagnostics.general_application_causes()
+        self.assertIn("FRONTEND_ERROR", catalog)
+        for kind in (
+            "Error",
+            "TypeError",
+            "RangeError",
+            "ReferenceError",
+            "SyntaxError",
+            "UnknownError",
+        ):
+            [record] = diagnostics.summarize(
+                "2026-12-08T13:00:00.000Z "
+                + json.dumps(
+                    {
+                        "event": "app.error",
+                        "level": "ERROR",
+                        "source": "FRONTEND",
+                        "error_code": "FRONTEND_ERROR",
+                        "error_type": kind,
+                        "http_status": 503,
+                        "message": "PrivateAccountException",
+                    }
+                )
+            )["records"]
+            self.assertEqual(record["message"], catalog["FRONTEND_ERROR"])
+            self.assertEqual(record["status_code"], 503)
+            self.assertEqual(record["error_classes"], [kind])
+            self.assertNotIn("PrivateAccountException", json.dumps(record))
+
     def test_application_cause_uses_local_message_and_discards_untrusted_payload(self):
         secret = (
             "PRIVATE_CANARY_" + "8" * 49

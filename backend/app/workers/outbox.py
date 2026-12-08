@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.db.session import SessionFactory
 from app.models.platform import DeadLetter, InboxEvent, OutboxEvent, Tenant
+from app.services import application_errors
 
 settings = get_settings()
 
@@ -152,6 +153,7 @@ async def dispatch_outbox_once(publisher: EventPublisher) -> int:
             await publisher.publish(message)
         except BaseException as exc:
             await _mark_failed(message, exc)
+            await application_errors.capture_worker(message.event_id, exc)
         else:
             await _mark_published(message)
     return len(messages)

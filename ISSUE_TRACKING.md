@@ -1,12 +1,14 @@
 # Issue Tracking - Sesión por Sesión
 
-> 2026-12-08 · Reproceso bancario autorizado verificado por API y auditoría.
-> Diagnóstico seguro de carga XML listo como candidato: causas por empresa,
-> consulta/descarga JSON y logs de respaldo; REST/MCP/worker. 83 dirigidas
-> PostgreSQL y seis del exportador correctas; migración y contratos verdes.
-> Suite completa: 1.282 correctas, 30 omisiones previas y un fallo de salud por
-> Redis local ausente; salud y MCP pasaron después con Redis, sin cambiar
-> aserciones. Publicación pendiente. [Evidencia](docs/validation/xml-load-errors-20261208.md).
+> 2026-12-08 · PR #128 amplía el diagnóstico fiscal al historial general:
+> API, procesos de fondo, interfaz, cargas, panel y descarga JSON por empresa.
+> Exportador por SSH verificado desde el chat; cuenta SRI sin ampliar permisos.
+> 34 pruebas nuevas PostgreSQL, cuatro regresiones aisladas, 92 de interfaz,
+> once del exportador, migraciones y contratos correctos; GO de seguridad y QA.
+> Reproceso bancario previo verificado por API y auditoría. Publicación y suite
+> completa ampliada pendientes. El usuario encargó la publicación al otro chat;
+> este chat deja el commit local alineado con release.
+> [Relevo](docs/validation/system-errors-handoff-20261208.md).
 
 > 2026-12-02 · Publicados Facturas/Compras anuales, Tributario en pestañas con
 > matriz del 104 y diferencias IAERP, y Expedientes con varios PDF y borrado de

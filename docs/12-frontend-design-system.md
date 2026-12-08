@@ -229,7 +229,9 @@ posiciones de acciones.
 
 - Los modulos conservan estos grupos: `Resumen`; `Comercial` (`CRM`,
   `Contactos`, `Contratos`); `Operaciones` (`Facturas`, `Cartera`, `Compras`,
-  `Tributario`); y `Administracion` (`Catalogos`, `Empresa`).
+  `Tributario`); y `Administracion` (`Catalogos`, `Empresa`, `Nómina`, `Avisos`,
+  `Errores`). El historial de errores usa la plantilla Listado con filtros de
+  fecha/origen y descarga JSON en `ErpToolbar`; no tiene alta manual.
 - En desktop, `Resumen` es un acceso directo y los otros grupos abren menus
   cortos. El grupo y el modulo activos deben quedar señalados.
 - En movil, la cabecera muestra la marca, la seccion actual y un boton `Menu`.

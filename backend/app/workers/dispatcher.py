@@ -3,6 +3,7 @@ import asyncio
 from redis.asyncio import Redis
 
 from app.core.config import get_settings
+from app.services import application_errors
 from app.services.payroll.tasks import run_payroll_scheduler
 from app.services.tax.tasks import run_tax_scheduler
 from app.workers.celery_app import celery_app
@@ -47,13 +48,17 @@ async def publish_heartbeat() -> None:
 
 
 async def serve() -> None:
-    async with asyncio.TaskGroup() as group:
-        group.create_task(run_dispatcher(CeleryPublisher()))
-        group.create_task(publish_heartbeat())
-        group.create_task(run_collection_scheduler())
-        group.create_task(run_tax_scheduler())
-        group.create_task(run_payroll_scheduler())
-        group.create_task(run_notification_scheduler())
+    try:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(run_dispatcher(CeleryPublisher()))
+            group.create_task(publish_heartbeat())
+            group.create_task(run_collection_scheduler())
+            group.create_task(run_tax_scheduler())
+            group.create_task(run_payroll_scheduler())
+            group.create_task(run_notification_scheduler())
+    except Exception as exc:
+        await application_errors.capture_worker(None, exc)
+        raise
 
 
 def main() -> None:

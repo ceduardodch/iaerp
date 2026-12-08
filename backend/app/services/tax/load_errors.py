@@ -184,23 +184,31 @@ def emit(
     tenant_id: uuid.UUID,
     error_id: uuid.UUID | None = None,
 ) -> None:
-    logger.warning(
-        json.dumps(
-            {
-                "event": "tax.load.failed",
-                "level": "warning",
-                "error_id": str(error_id) if error_id else None,
-                "source": source,
-                "stage": stage,
-                "error_code": cause.code,
-                "message": MESSAGES[cause.code],
-                "error_type": cause.error_type,
-                "http_status": cause.http_status,
-                "correlation_id": str(correlation_id),
-                "tenant": hashlib.sha256(str(tenant_id).encode()).hexdigest()[:12],
-            }
+    from app.core.error_context import error_context
+
+    state = error_context.get()
+    if state is not None and source != "BULK_PREVIEW":
+        state.captured = True
+    try:
+        logger.warning(
+            json.dumps(
+                {
+                    "event": "tax.load.failed",
+                    "level": "warning",
+                    "error_id": str(error_id) if error_id else None,
+                    "source": source,
+                    "stage": stage,
+                    "error_code": cause.code,
+                    "message": MESSAGES[cause.code],
+                    "error_type": cause.error_type,
+                    "http_status": cause.http_status,
+                    "correlation_id": str(correlation_id),
+                    "tenant": hashlib.sha256(str(tenant_id).encode()).hexdigest()[:12],
+                }
+            )
         )
-    )
+    except Exception:
+        pass
 
 
 async def record(

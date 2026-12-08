@@ -1,10 +1,8 @@
 import hashlib
-import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,10 +21,12 @@ from app.api.regulatory import router as regulatory_router
 from app.api.router import router
 from app.api.tax import router as tax_router
 from app.core.config import get_settings
+from app.core.error_context import ErrorContext, error_context
 from app.core.observability import capture_exception, init_error_tracking
 from app.db.integrity import integrity_sqlstate, is_unique_violation
 from app.health import readiness, startup_readiness
 from app.mcp.server import mcp, mcp_http_app
+from app.services import application_errors
 
 APP_VERSION = "0.1.0"
 
@@ -73,11 +73,23 @@ async def correlation_middleware(
     request: Request,
     call_next: RequestResponseEndpoint,
 ) -> Response:
-    correlation_id = request.headers.get("X-Correlation-Id") or str(uuid.uuid4())
+    correlation_id = str(
+        application_errors.correlation_uuid(request.headers.get("X-Correlation-Id"))
+    )
     request.state.correlation_id = correlation_id
-    response = await call_next(request)
-    response.headers["X-Correlation-Id"] = correlation_id
-    return response
+    token = error_context.set(ErrorContext())
+    try:
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            await application_errors.capture_http(request, 500, exc)
+            raise
+        if response.status_code >= 400:
+            await application_errors.capture_http(request, response.status_code)
+        response.headers["X-Correlation-Id"] = correlation_id
+        return response
+    finally:
+        error_context.reset(token)
 
 
 @app.exception_handler(IntegrityError)
@@ -123,22 +135,17 @@ async def unhandled_exception_handler(
         hashlib.sha256(str(tenant_id).encode()).hexdigest()[:12] if tenant_id is not None else None
     )
     actor = str(actor_id) if actor_id is not None else None
-    logger.error(
-        json.dumps(
-            {
-                "timestamp": datetime.now(UTC).isoformat(),
-                "level": "error",
-                "correlation_id": correlation_id,
-                "event": type(exc).__name__,
-                "path": request.url.path,
-                "tenant": tenant_hash,
-                "actor": actor,
-            }
+    await application_errors.capture_http(request, 500, exc)
+    try:
+        capture_exception(
+            exc, correlation_id=correlation_id, tenant_hash=tenant_hash, actor_id=actor
         )
-    )
-    capture_exception(exc, correlation_id=correlation_id, tenant_hash=tenant_hash, actor_id=actor)
+    except Exception:
+        # Optional tracking is independent of the original HTTP response.
+        pass
     return JSONResponse(
         status_code=500,
+        headers={"X-Correlation-Id": correlation_id},
         content={
             "code": "internal_error",
             "message": "Ocurrió un error inesperado",
