@@ -98,6 +98,30 @@ test.describe('Navegación principal', () => {
     await expect(operations).toBeFocused()
   })
 
+  test('contrae la navegación y vuelve a abrirla desde un grupo', async ({ page }) => {
+    await page.getByRole('button', { name: 'Contraer navegación' }).click()
+    await expect(page.getByRole('button', { name: 'Ampliar navegación' })).toBeVisible()
+    await page.getByRole('button', { name: 'Operaciones', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Contraer navegación' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Expedientes regulatorios' })).toBeVisible()
+  })
+
+  test('busca sin tildes, navega con Enter y devuelve el foco con Escape', async ({ page }) => {
+    const search = page.getByRole('button', { name: 'Buscar módulos o contactos' })
+    await search.click()
+    const input = page.getByRole('searchbox')
+    await expect(input).toBeFocused()
+    await input.fill('inexistente')
+    await expect(page.getByText(/Sin resultados/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Control+k')
+    await input.fill('catalogos')
+    await input.press('Enter')
+    await expect(page.getByRole('heading', { name: 'Productos y servicios' })).toBeVisible()
+    await expect(page.getByRole('main')).toBeFocused()
+  })
+
   test('no usa el menú lateral heredado', async ({ page }) => {
     await expect(page.locator('.sidebar')).toHaveCount(0)
     await expect(page.locator('.app-shell')).not.toHaveClass(/sidebar-collapsed/)
@@ -114,6 +138,8 @@ test.describe('Navegación móvil', () => {
   test('reemplaza la fila horizontal por una barra compacta y un menú completo', async ({ page }) => {
     const header = page.locator('.app-header')
     await expect(header.locator('.app-current-section')).toHaveText('Resumen')
+    await expect(header.locator('.workspace-mobile-company')).toContainText('RUC 1799999999001')
+    await expect(header.locator('.workspace-mobile-company')).toBeVisible()
     const menuButton = header.getByRole('button', { name: 'Menú', exact: true })
     await expect(menuButton).toBeVisible()
     await expect(menuButton).toHaveCSS('min-height', '44px')

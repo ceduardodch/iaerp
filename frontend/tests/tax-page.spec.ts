@@ -316,6 +316,9 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('muestra los periodos agrupados por año', async ({ page }) => {
+  const picker = page.locator('.tax-period-picker > summary')
+  await expect(picker).toContainText('Noviembre 2025')
+  await picker.click()
   await expect(page.getByText('2025', { exact: true })).toBeVisible()
   await expect(page.getByText('2024', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Noviembre/ })).toBeVisible()
@@ -963,4 +966,62 @@ test('ordena proveedores por compras netas con IVA y agrupa por identificación'
   await suppliers.nth(1).click()
   await expect(purchases.locator('article:visible')).toHaveCount(4)
   await expect(purchases.getByText('Anulado', { exact: true })).toBeVisible()
+})
+
+test('el cierre muestra el IVA parcial y lleva a los respaldos y al 104', async ({ page }) => {
+  const close = page.getByRole('region', { name: 'Cierre mensual de IVA' })
+  await expect(close).toContainText('Cálculo parcial de IAERP')
+  await expect(close).toContainText('1 compra sin XML')
+  await expect(close).toContainText('$240,63')
+  await close.getByRole('button', { name: 'Ver respaldos' }).click()
+  await expect(page.locator('#tax-month-documents')).toBeFocused()
+  await close.getByRole('button', { name: 'Ver desglose' }).click()
+  await expect(page.locator('#tax-month-totals')).toBeFocused()
+  await close.getByRole('button', { name: 'Ir al 104' }).click()
+  await expect(page.locator('#tax-month-form')).toBeFocused()
+})
+
+test('las acciones del 104 y las tres pestañas caben en teléfonos estrechos', async ({ page }) => {
+  for (const width of [375, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const targets = page.locator('.tax-section-tabs [role="tab"], #tax-month-form .panel-heading button')
+    await expect(targets).toHaveCount(5)
+    const clipped = await targets.evaluateAll(elements => elements.filter(element => {
+      const rect = element.getBoundingClientRect()
+      const panel = element.closest('.panel-heading, [role="tablist"]')!.getBoundingClientRect()
+      return rect.left < Math.max(0, panel.left) - 1 || rect.right > Math.min(innerWidth, panel.right) + 1
+        || element.scrollWidth > element.clientWidth + 1
+    }).map(element => element.textContent))
+    expect(clipped).toEqual([])
+  }
+})
+
+test('al cambiar de mes vuelve a enfocar el período y distingue el crédito a favor', async ({ page }) => {
+  const previousId = '44444444-4444-4444-8444-444444444444'
+  await page.route(`**/api/v1/tax/periods/${previousId}/iva`, route => route.fulfill({ json: {
+    ...summary, periodId: previousId, year: 2024, month: 12, status: 'DECLARADO', isPreliminary: false,
+    amounts: { ...summary.amounts, saldoAPagar: '0.00', creditoAFavor: '1589.50' },
+  } }))
+  await page.route(`**/api/v1/tax/periods/${previousId}/documents`, route => route.fulfill({ json: [] }))
+  await page.route(`**/api/v1/tax/periods/${previousId}/xml-recovery`, route => route.fulfill({ json: null }))
+  await page.route(`**/api/v1/tax/periods/${previousId}/historical-tax-candidates`, route => route.fulfill({ json: [] }))
+  const picker = page.locator('.tax-period-picker > summary')
+  await picker.click()
+  await page.getByRole('button', { name: /Diciembre/ }).click()
+  await expect(picker).toBeFocused()
+  await expect(picker).toContainText('Diciembre 2024')
+  const close = page.getByRole('region', { name: 'Cierre mensual de IVA' })
+  await expect(close).toContainText('IVA propio a favor')
+  await expect(close).toContainText('$1.589,50')
+  await expect(page.locator('.tax-readiness')).toContainText('IVA registrado como presentado')
+  await page.getByRole('tab', { name: 'Retenciones', exact: true }).click()
+  const year = page.getByRole('combobox', { name: 'Año fiscal', exact: true })
+  await year.selectOption('2025')
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page.getByRole('tab', { name: 'Retenciones', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(year).toHaveValue('2025')
+  await page.getByRole('tab', { name: 'Declaración mensual' }).click()
+  await expect(picker).toContainText('Diciembre 2024')
+  await expect(close).toContainText('$1.589,50')
 })

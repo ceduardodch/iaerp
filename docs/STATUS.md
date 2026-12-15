@@ -7,6 +7,13 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **Revisión web de diciembre.** Resumen distingue movimientos mensuales y cartera
+  acumulada. Compras muestra el peso de cada proveedor en el total filtrado.
+  Tributario concentra el estado mensual y los accesos a respaldos. Navegación
+  lateral y búsqueda por módulo o contacto, con empresa y RUC visibles en móvil.
+  Las vistas de Compras y Tributario recuperan la selección de la pestaña
+  del navegador para la misma empresa y se limpian al cerrar sesión.
+
 - **Compras por proveedor.** En Compras se resume el total vigente con impuestos
   del año y los filtros seleccionados, descontando las notas de crédito aplicadas
   y excluyendo el importe de las anuladas. La lista se ordena de mayor a menor

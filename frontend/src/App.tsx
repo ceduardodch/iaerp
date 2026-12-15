@@ -1,7 +1,8 @@
 import { decimalLabel, fiscalYear } from './utils/annualDocuments'
 import { linkedRegulatoryCase, replaceRegulatoryLink } from './utils/regulatoryLink'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, DollarSign, FileText, History, Mail, MessageSquare, Pencil, Receipt, ShoppingCart } from 'lucide-react'
+import './components/ExecutiveOverview.css'
+import { ArrowUpRight, Clock3, Wallet, CalendarClock, DollarSign, FileText, History, Mail, MessageSquare, Pencil, Receipt, ShoppingCart } from 'lucide-react'
 import {
   lazy,
   startTransition,
@@ -339,10 +340,12 @@ function Overview({
   context,
   token,
   onOpenAnnualTax,
+  onOpenSection,
 }: {
   context: TenantContext
   token: string
   onOpenAnnualTax: () => void
+  onOpenSection: (section: Section) => void
 }) {
   const canReadTax = context.scopes.includes('tax:read')
   const [annualPurchaseView, setAnnualPurchaseView] = useState<
@@ -354,7 +357,7 @@ function Overview({
       { queryKey: ['invoices', 'overview'], queryFn: () => apiRequest<SalesDocument[]>(token, '/invoices') },
       { queryKey: ['receivables', 'overview', context.tenantId], queryFn: () => apiRequest<ReceivablesOverview>(token, '/receivables/overview') },
       { queryKey: ['crm', 'leads', 'overview'], queryFn: () => fetchAllLeads(token) },
-      { queryKey: ['tax', 'dashboard', incomeTaxScenario], queryFn: () => apiRequest<DashboardTax>(token, `/tax/dashboard${incomeTaxScenario === '25' ? '?income_tax_rate=25' : ''}`), enabled: canReadTax },
+      { queryKey: ['tax', 'dashboard', context.tenantId, incomeTaxScenario], queryFn: () => apiRequest<DashboardTax>(token, `/tax/dashboard${incomeTaxScenario === '25' ? '?income_tax_rate=25' : ''}`), enabled: canReadTax },
       { queryKey: ['receivables', 'aging'], queryFn: () => apiRequest<AgingSummary>(token, '/receivables/aging') },
       { queryKey: ['receivables', 'collections', 'monthly'], queryFn: () => apiRequest<CollectionsHistory>(token, '/receivables/collections/monthly?months=12') },
     ],
@@ -363,7 +366,7 @@ function Overview({
   const portfolio = receivablesQuery.isError ? undefined : receivablesQuery.data
   const balanceHint = receivablesQuery.isError ? 'No se pudo cargar el saldo de cartera.' : 'Cargando cartera…'
   const leads = leadsQuery.data ?? []
-  const taxDashboard = taxDashboardQuery.data
+  const taxDashboard = canReadTax && !taxDashboardQuery.isError ? taxDashboardQuery.data : undefined
   const months = historyQuery.data?.months ?? []
 
   const today = todayInFiscalTimezone().slice(0, 7)
@@ -438,45 +441,85 @@ function Overview({
     value: Math.max(Number(point.total), 0),
   }))
 
+  const monthlyPeriod = currentTax ? monthLabel(currentTax.year, currentTax.month, 'long') : ''
+  const taxHint = taxDashboardQuery.isError ? 'Corte no disponible' : 'Cargando corte…'
+  const summaryCards = [
+    ...(canReadTax ? [
+      {
+        label: 'Ventas autorizadas', icon: Receipt, tone: 'sales',
+        amount: currentTax?.authorizedSalesTotal,
+        detail: currentTax ? `${currentTax.authorizedSalesCount} ${currentTax.authorizedSalesCount === 1 ? 'venta' : 'ventas'} · ${monthlyPeriod}` : taxHint,
+        action: 'Abrir facturación', target: 'invoices', scope: 'invoices:read',
+      },
+      {
+        label: 'Compras documentadas', icon: ShoppingCart, tone: 'purchases',
+        amount: currentTax?.purchasesTotal,
+        detail: currentTax ? `${currentTax.purchaseCount} ${currentTax.purchaseCount === 1 ? 'comprobante' : 'comprobantes'} · ${monthlyPeriod}` : taxHint,
+        action: 'Abrir compras', target: 'purchases', scope: 'payables:read',
+      },
+    ] as const : []),
+    {
+      label: 'Por cobrar', icon: Wallet, tone: 'portfolio',
+      amount: portfolio?.outstanding,
+      detail: portfolio ? `${portfolio.openAccountCount} ${portfolio.openAccountCount === 1 ? 'cuenta pendiente' : 'cuentas pendientes'} de cobro.` : balanceHint,
+      action: 'Abrir cartera', target: 'receivables', scope: 'receivables:read',
+    },
+    {
+      label: 'Vencido', icon: Clock3,
+      tone: portfolio && Number(portfolio.overdue) > 0 ? 'overdue' : 'portfolio',
+      amount: portfolio?.overdue,
+      detail: portfolio ? `${portfolio.overdueAccountCount} ${portfolio.overdueAccountCount === 1 ? 'cuenta vencida' : 'cuentas vencidas'}.` : balanceHint,
+      action: 'Consultar vencimientos en cartera', target: 'receivables', scope: 'receivables:read',
+    },
+  ] as const
+
   return (
     <>
       <ErpPageHeader
-        eyebrow="Pulso operativo"
+        eyebrow="Resumen financiero"
         title={context.name}
-        subtitle="El pulso de cobranza, emisión y oportunidades de tu empresa."
+        subtitle={currentTax ? 'Ventas y compras del mes · Cartera acumulada' : 'Cartera y actividad comercial'}
         meta={<span className="date-chip">RUC {context.ruc}</span>}
       />
 
-      <SectionHeading index={1} title="Caja y cobranza" subtitle="¿Hay plata y quién me debe?" />
-
-      <div className="dash-hero-row">
-        <article className="dash-hero">
-          <span className="erp-stat-label">Por cobrar</span>
-          {/* Cifra guía del tablero: una sola por vista, en la misma tipografía
-              sans que el resto. Sin tabular-nums, que a este tamaño separa los
-              dígitos y hace ver flojo el número. */}
-          <strong className="dash-hero-value">{portfolio ? `$${formatAmount(portfolio.outstanding)}` : '—'}</strong>
-          <p className="erp-stat-foot">{portfolio ? `${portfolio.openAccountCount} ${portfolio.openAccountCount === 1 ? 'cuenta pendiente' : 'cuentas pendientes'} de cobro.` : balanceHint}</p>
-        </article>
-        <div className="dash-tiles">
-          <ErpStatTile
-            label="Vencido"
-            value={portfolio ? `$${formatAmount(portfolio.overdue)}` : '—'}
-            tone={portfolio && Number(portfolio.overdue) > 0 ? 'danger' : undefined}
-            footnote={portfolio ? `${portfolio.overdueAccountCount} ${portfolio.overdueAccountCount === 1 ? 'cuenta vencida' : 'cuentas vencidas'}.` : undefined}
-          />
-          <ErpStatTile
-            label="Cobrado este mes"
-            value={`$${formatAmount(collectedNow)}`}
-            delta={collectedDelta === undefined ? undefined : { value: collectedDelta, goodWhen: 'up' }}
-            spark={months.map((month) => Number(month.settledAmount))}
-          />
-          <ErpStatTile
-            label="Se fue en retenciones"
-            value={`${formatAmount(retentionShare)} %`}
-            footnote={<>${formatAmount(retainedNow)} recuperables ante el SRI, no en caja.</>}
-          />
+      <section className="exec-metrics" aria-label="Indicadores financieros">
+        {summaryCards.map(({ label, icon: Icon, tone, amount, detail, action, target, scope }) => (
+          <article className={`exec-metric exec-${tone}`} key={label}>
+            <div className="exec-name">
+              <Icon aria-hidden="true" size={18} />
+              <span>{label}</span>
+            </div>
+            <strong>{amount == null ? '—' : `$${formatAmount(amount)}`}</strong>
+            <p>{detail}</p>
+            {context.scopes.includes(scope) && (
+              <ErpButton className="exec-link" variant="ghost" aria-label={action} onClick={() => onOpenSection(target)}>
+                <ArrowUpRight size={17} aria-hidden="true" />
+              </ErpButton>
+            )}
+          </article>
+        ))}
+      </section>
+      {currentTax?.isPreliminary && (
+        <div className="exec-review">
+          <CalendarClock size={19} aria-hidden="true" />
+          <span><strong>Corte preliminar · {monthlyPeriod}</strong> Tributario abre el último período disponible. Verifica el mes antes de revisar el IVA.</span>
+          <ErpButton variant="ghost" onClick={() => onOpenSection('tax')}>Ver períodos de IVA</ErpButton>
         </div>
+      )}
+      <SectionHeading index={1} title="Caja y cobranza" subtitle="Cobros y retenciones del mes" />
+
+      <div className="dash-tiles dash-tiles-pair exec-collections">
+        <ErpStatTile
+          label="Cobrado este mes"
+          value={currentMonth ? `$${formatAmount(collectedNow)}` : '—'}
+          delta={collectedDelta === undefined ? undefined : { value: collectedDelta, goodWhen: 'up' }}
+          spark={months.map((month) => Number(month.settledAmount))}
+        />
+        <ErpStatTile
+          label="Se fue en retenciones"
+          value={currentMonth ? `${formatAmount(retentionShare)} %` : '—'}
+          footnote={currentMonth ? <>${formatAmount(retainedNow)} recuperables ante el SRI, no en caja.</> : undefined}
+        />
       </div>
 
       <section className="dash-grid-2">
@@ -484,6 +527,8 @@ function Overview({
           {agingQuery.isPending ? <p aria-busy="true">Cargando antigüedad…</p> : null}
           {agingBars.length > 0 ? (
             <ErpOrdinalColumns bars={agingBars} label="Saldo abierto por tramo de antigüedad" emphasizeLast />
+          ) : agingQuery.isError ? (
+            <p className="form-error">No se pudo consultar la antigüedad del saldo.</p>
           ) : !agingQuery.isPending ? (
             <p className="fine-print">Sin saldo abierto que clasificar.</p>
           ) : null}
@@ -498,6 +543,10 @@ function Overview({
               />
               <p className="fine-print">La retención baja el saldo pero no entra en caja.</p>
             </>
+          ) : historyQuery.isError ? (
+            <p className="form-error">No se pudo consultar el historial de cobros.</p>
+          ) : historyQuery.isPending ? (
+            <p aria-busy="true">Cargando cobros…</p>
           ) : (
             <p className="fine-print">Aún no hay cobros registrados en el periodo.</p>
           )}
@@ -601,7 +650,8 @@ function Overview({
           </ErpStatusBadge>
         }
       >
-        {taxDashboardQuery.isPending ? <p aria-busy="true">Cargando evolución…</p> : null}
+        {canReadTax && taxDashboardQuery.isPending ? <p aria-busy="true">Cargando evolución…</p> : null}
+        {!canReadTax ? <p className="fine-print">La evolución requiere acceso de lectura a Tributario.</p> : null}
         {salesTrend.length > 1 ? (
           <ErpLineChart
             points={salesTrend}
@@ -629,11 +679,13 @@ function Overview({
 }
 
 function PartiesPage({
+  initialSearch,
   parties,
   token,
   onOpenContracts,
   onOpenPartySection,
 }: {
+  initialSearch: string
   parties: Party[]
   token: string
   onOpenContracts: (partyId: string) => void
@@ -641,7 +693,7 @@ function PartiesPage({
   onOpenPartySection: (partyId: string, destino: 'invoices' | 'receivables' | 'purchases') => void
 }) {
   const queryClient = useQueryClient()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialSearch)
   const [editor, setEditor] = useState<Party | null | undefined>(undefined)
   const deferredQuery = useDeferredValue(query.toLocaleLowerCase())
   const filtered = parties.filter((party) =>
@@ -5024,13 +5076,6 @@ function OrganizationPage({
 
 function Workspace() {
   const auth = useAuth()
-  const [section, setSection] = useState<Section>(() => linkedRegulatoryCase() ? 'regulatory' : /^(google|microsoft)-connected$/.test(new URLSearchParams(window.location.search).get('integration') ?? '') ? 'organization' : 'overview')
-  const [navigationVersion, setNavigationVersion] = useState(0)
-  const [contractPartyId, setContractPartyId] = useState<string | undefined>()
-  // Contacto por el que vienen filtradas facturas, cartera o compras al llegar
-  // desde su ficha. Se limpia al navegar a cualquier otra parte.
-  const [partyFilterId, setPartyFilterId] = useState<string | undefined>()
-  const [taxInitialTab, setTaxInitialTab] = useState<'month' | 'year'>('year')
   const tokenQuery = useQueries({
     queries: [{
       queryKey: ['auth-token'],
@@ -5060,26 +5105,66 @@ function Workspace() {
     return <main className="loading-screen"><h1>No pudimos abrir el espacio</h1><p role="alert">{error?.message ?? 'Contexto no disponible'}</p><button onClick={() => void auth.logout()}>Cerrar sesión</button></main>
   }
 
-  const parties = partiesQuery.data ?? []
-  const products = productsQuery.data ?? []
+  return (
+    <WorkspaceContent key={contextQuery.data.tenantId} context={contextQuery.data} token={token}
+      parties={partiesQuery.data ?? []} products={productsQuery.data ?? []} taxes={taxesQuery.data ?? []}
+      establishments={establishmentsQuery.data ?? []} emissionPoints={emissionPointsQuery.data ?? []} />
+  )
+}
+
+function WorkspaceContent({
+  context, parties, products, taxes, establishments, emissionPoints, token,
+}: {
+  context: TenantContext
+  parties: Party[]
+  products: Product[]
+  taxes: TaxCategory[]
+  establishments: Establishment[]
+  emissionPoints: EmissionPoint[]
+  token: string
+}) {
+  const tenantId = context.tenantId
+  const saved = window.history.state?.iaerpView
+  const restoredSection = saved?.tenantId === tenantId && (saved.section === 'tax' || saved.section === 'purchases')
+    ? saved.section : 'overview'
+  const [section, setSection] = useState<Section>(() => linkedRegulatoryCase() ? 'regulatory' : /^(google|microsoft)-connected$/.test(new URLSearchParams(window.location.search).get('integration') ?? '') ? 'organization' : restoredSection)
+  const [navigationVersion, setNavigationVersion] = useState(0)
+  const [contractPartyId, setContractPartyId] = useState<string | undefined>()
+  // Contacto por el que vienen filtradas facturas, cartera o compras al llegar
+  // desde su ficha. Se limpia al navegar a cualquier otra parte.
+  const [partyFilterId, setPartyFilterId] = useState<string | undefined>()
+  const [taxInitialTab, setTaxInitialTab] = useState<'month' | 'year'>('year')
+  const [contactSearch, setContactSearch] = useState('')
+  useEffect(() => {
+    const state = { ...window.history.state, iaerpView: { tenantId, section } }
+    if (section !== 'tax') delete state.taxView
+    if (section !== 'purchases') delete state.purchaseView
+    window.history.replaceState(state, '')
+  }, [tenantId, section])
+
+  function navigate(newSection: Section, search = '') {
+    replaceRegulatoryLink('')
+    if (newSection !== 'contracts') setContractPartyId(undefined)
+    if (newSection === 'tax') setTaxInitialTab('year')
+    setContactSearch(search)
+    setPartyFilterId(undefined)
+    startTransition(() => {
+      setSection(newSection)
+      setNavigationVersion(current => current + 1)
+    })
+    window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
+  }
+
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Saltar al contenido</a>
       <Sidebar
         currentSection={section}
-        onNavigate={(newSection) => {
-          replaceRegulatoryLink('')
-          if (newSection !== 'contracts') setContractPartyId(undefined)
-          if (newSection === 'tax') setTaxInitialTab('year')
-          setPartyFilterId(undefined)
-          startTransition(() => {
-            setSection(newSection)
-            setNavigationVersion((current) => current + 1)
-          })
-          window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
-        }}
-        organizationName={contextQuery.data.name}
-        ruc={contextQuery.data.ruc}
+        onNavigate={navigate}
+        parties={parties}
+        onFindParty={party => navigate('parties', party.identificationNumber)}
+        organizationName={context.name}
+        ruc={context.ruc}
       />
       <main id="main-content" tabIndex={-1}>
        <div key={`${section}-${navigationVersion}`} className="section-fade">
@@ -5096,7 +5181,11 @@ function Workspace() {
         ) : null}
         {section === 'overview' ? (
           <Overview
-            context={contextQuery.data}
+            onOpenSection={target => {
+              navigate(target)
+              if (target === 'tax') setTaxInitialTab('month')
+            }}
+            context={context}
             token={token}
             onOpenAnnualTax={() => {
               setTaxInitialTab('year')
@@ -5108,31 +5197,31 @@ function Workspace() {
             }}
           />
         ) : null}
-        {section === 'parties' ? <PartiesPage parties={parties} token={token} onOpenContracts={(partyId) => { setContractPartyId(partyId); startTransition(() => setSection('contracts')) }} onOpenPartySection={(partyId, destino) => { setPartyFilterId(partyId); startTransition(() => setSection(destino)) }} /> : null}
-        {section === 'catalogs' ? <ProductsPage products={products} taxes={taxesQuery.data ?? []} token={token} /> : null}
+        {section === 'parties' ? <PartiesPage initialSearch={contactSearch} parties={parties} token={token} onOpenContracts={(partyId) => { setContractPartyId(partyId); startTransition(() => setSection('contracts')) }} onOpenPartySection={(partyId, destino) => { setPartyFilterId(partyId); startTransition(() => setSection(destino)) }} /> : null}
+        {section === 'catalogs' ? <ProductsPage products={products} taxes={taxes} token={token} /> : null}
         {section === 'invoices' ? (
           <InvoicesPage
-            key={contextQuery.data.tenantId}
-            tenantId={contextQuery.data.tenantId}
+            key={context.tenantId}
+            tenantId={context.tenantId}
             partyFilterId={partyFilterId}
             token={token}
             customers={parties.filter((party) => party.roles.includes('CUSTOMER'))}
             products={products}
-            taxes={taxesQuery.data ?? []}
-            establishments={establishmentsQuery.data ?? []}
-            emissionPoints={emissionPointsQuery.data ?? []}
-            defaultPaymentTermsDays={contextQuery.data.defaultPaymentTermsDays}
-            scopes={contextQuery.data.scopes}
+            taxes={taxes}
+            establishments={establishments}
+            emissionPoints={emissionPoints}
+            defaultPaymentTermsDays={context.defaultPaymentTermsDays}
+            scopes={context.scopes}
           />
         ) : null}
         {section === 'purchases' ? (
           <ErrorBoundary label="Compras">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando compras…" />}>
-              <PurchasesPage key={contextQuery.data.tenantId} token={token} partyFilterId={partyFilterId} context={contextQuery.data} />
+              <PurchasesPage key={context.tenantId} token={token} partyFilterId={partyFilterId} context={context} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
-        {section === 'organization' ? <OrganizationPage context={contextQuery.data} establishments={establishmentsQuery.data ?? []} emissionPoints={emissionPointsQuery.data ?? []} token={token} /> : null}
+        {section === 'organization' ? <OrganizationPage context={context} establishments={establishments} emissionPoints={emissionPoints} token={token} /> : null}
         {section === 'payroll' ? (
           <ErrorBoundary label="Nómina">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando nómina…" />}>
@@ -5143,7 +5232,7 @@ function Workspace() {
         {section === 'errors' ? (
           <ErrorBoundary label="Errores">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando errores…" />}>
-              <SystemErrorsPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} canRead={contextQuery.data.scopes.includes('operations:read')} />
+              <SystemErrorsPage key={context.tenantId} tenantId={context.tenantId} token={token} canRead={context.scopes.includes('operations:read')} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
@@ -5154,8 +5243,8 @@ function Workspace() {
             </Suspense>
           </ErrorBoundary>
         ) : null}
-        {section === 'receivables' ? <ReceivablesPage key={contextQuery.data.tenantId} token={token} parties={parties} canWrite={contextQuery.data.scopes.includes('receivables:write')} partyFilterId={partyFilterId} /> : null}
-        {section === 'contracts' ? <ContractsPage key={contractPartyId ?? 'all-contracts'} parties={parties} products={products} taxes={taxesQuery.data ?? []} establishments={establishmentsQuery.data ?? []} emissionPoints={emissionPointsQuery.data ?? []} token={token} initialPartyId={contractPartyId} /> : null}
+        {section === 'receivables' ? <ReceivablesPage key={context.tenantId} token={token} parties={parties} canWrite={context.scopes.includes('receivables:write')} partyFilterId={partyFilterId} /> : null}
+        {section === 'contracts' ? <ContractsPage key={contractPartyId ?? 'all-contracts'} parties={parties} products={products} taxes={taxes} establishments={establishments} emissionPoints={emissionPoints} token={token} initialPartyId={contractPartyId} /> : null}
         {section === 'crm' ? (
           <ErrorBoundary label="el CRM">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando CRM…" />}>
@@ -5168,7 +5257,7 @@ function Workspace() {
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando bandeja de acción…" />}>
               <ActionQueuePage
                 token={token}
-                scopes={contextQuery.data.scopes}
+                scopes={context.scopes}
                 onGoToSettings={() => {
                   startTransition(() => {
                     setSection('organization')
@@ -5182,14 +5271,14 @@ function Workspace() {
         {section === 'regulatory' ? (
           <ErrorBoundary label="los expedientes regulatorios">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando expedientes…" />}>
-              <RegulatoryPage key={contextQuery.data.tenantId} token={token} context={contextQuery.data} />
+              <RegulatoryPage key={context.tenantId} token={token} context={context} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
         {section === 'tax' ? (
           <ErrorBoundary label="el módulo tributario">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando Tributario…" />}>
-              <TaxPage key={contextQuery.data.tenantId} tenantId={contextQuery.data.tenantId} token={token} canWrite={contextQuery.data.scopes.includes('tax:write')} initialTab={taxInitialTab} />
+              <TaxPage key={context.tenantId} tenantId={context.tenantId} token={token} canWrite={context.scopes.includes('tax:write')} initialTab={taxInitialTab} />
             </Suspense>
           </ErrorBoundary>
         ) : null}
