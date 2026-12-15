@@ -64,13 +64,18 @@ test('Las pestañas aíslan contenido y se recorren con teclado sin perder el a�
 test('Resumen503 no inventa valores y permite reintentar', async ({ page }) => {
   await setup(page)
   let fail = true
+  await page.route('**/api/v1/tax/dashboard**', route => route.fulfill({ status: 503, json: { detail: 'Control no disponible' } }))
+  const filedAlert = page.locator('.tax-filed-panel').getByRole('alert')
+  const controlAlert = page.getByRole('region', { name: 'Resultado documental de IAERP' }).getByRole('alert')
   await page.route('**/api/v1/tax/annual-summary?year=2024', route => fail ? route.fulfill({ status: 503, json: { detail: 'Resumen no disponible' } }) : route.fulfill({ json: annualTaxFixture(2024) }))
   await page.getByRole('combobox', { name: 'Año fiscal', exact: true }).selectOption('2024')
-  await expect(page.getByRole('alert')).toContainText('Resumen no disponible')
+  await expect(filedAlert).toContainText('Resumen no disponible')
+  await expect(controlAlert).toContainText('No se pudo calcular el resultado anual')
   await expect(page.getByLabel('Declaraciones mensuales de 2024', { exact: true })).toHaveCount(0)
   fail = false
   await page.getByRole('button', { name: 'Volver a cargar el resumen' }).click()
-  await expect(page.getByRole('alert')).toContainText('mapeo de casilleros no está verificado')
+  await expect(filedAlert).toContainText('mapeo de casilleros no está verificado')
+  await expect(controlAlert).toBeVisible()
 })
 
 test('Cambiar ejercicio descarta una respuesta tardía y mantiene sólo el año seleccionado', async ({ page }) => {

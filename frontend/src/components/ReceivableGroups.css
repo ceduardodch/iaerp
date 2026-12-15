@@ -4,7 +4,7 @@
 .receivable-amounts { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; min-width: 0; }
 .receivable-amounts > span { display: grid; min-width: 0; font-size: .82rem; text-align: end; }
 .receivable-amounts strong { color: var(--ink); font-size: 1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.receivable-amounts .receivable-late { color: var(--danger); }
+.receivable-amounts .receivable-late { color: var(--red-700); }
 @media (max-width: 780px) {
   .receivable-groups .annual-month > summary { flex-wrap: wrap; gap: .55rem; }
   .receivable-amounts > span { text-align: start; }
