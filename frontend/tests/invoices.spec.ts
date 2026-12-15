@@ -47,7 +47,7 @@ test('creates an invoice draft with two lines and a discount; UI shows exactly t
   await page.getByLabel('Código interno').fill(`FACT-E2E-${suffix}`)
   await page.getByLabel('Precio unitario').fill('10.250000')
   await page.getByRole('button', { name: 'Guardar' }).click()
-  await expect(page.getByRole('heading', { name: productName })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: productName })).toBeVisible()
 
   await navigateToSection(page, 'Facturas')
   await expect(page.getByRole('heading', { name: 'Facturas', exact: true })).toBeVisible()

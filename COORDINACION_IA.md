@@ -8,6 +8,8 @@
 
 ## 15 diciembre 2026 · IAERP web
 
+- **15 de diciembre · Segunda revisión web.** Sobre el PR #133 publicado por Coolify (68b6bf5, 566 pruebas de navegador), se unifican las listas, la mora por cuotas, las excepciones en Compras y el catálogo compacto. El tablero tributario expone documentedPurchasesBase y documentaryDifference en el año y en cada mes, con datos históricos al consultar. Sin reclasificación masiva ni modificación del 104. Verificar ambas suites de navegador en CI y comprobar el despliegue antes de cerrar. La comprobación web con sesión humana continúa pendiente.
+
 Revisión de Resumen, navegación, Compras y Tributario sobre main 61802a6. QA local con datos de prueba. La validación completa de navegador queda a cargo de CI y la comprobación autenticada de producción sigue pendiente. Sin cambios de datos ni migraciones.
 
 **Última actualización:** 2026-12-08 (America/Guayaquil)

@@ -218,7 +218,7 @@ export function PurchaseClassificationBoard({ token, tenantId, items, documents,
     onSuccess: async (result) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['payables'] }),
-        queryClient.invalidateQueries({ queryKey: ['tax', 'dashboard'] }),
+        queryClient.invalidateQueries({ queryKey: ['tax'] }),
       ])
       setSelected([])
       setChange(null)
@@ -229,7 +229,8 @@ export function PurchaseClassificationBoard({ token, tenantId, items, documents,
       setNotice(details ? `${summary} ${details}` : summary)
     },
   })
-  const available = items.filter((item) => item.status !== 'VOIDED')
+  const [showAll, setShowAll] = useState(false)
+  const available = items.filter((item) => item.status !== 'VOIDED' && (showAll || item.taxClassification === 'NON_DEDUCTIBLE'))
   const visibleSelection = selected.filter((id) => available.some((item) => item.id === id))
 
   function openChange(ids: string[], fields: Pick<Change, 'classification' | 'initialValueIds'>) {
@@ -255,7 +256,13 @@ export function PurchaseClassificationBoard({ token, tenantId, items, documents,
   }
 
   const target = lanes.find((lane) => lane.id === change?.classification)
-  return <ErpPanel title="Clasificación de compras" actions={canManageRules ? <ErpButton variant="secondary" onClick={() => setEditingRules(true)}>Reglas por proveedor</ErpButton> : undefined}>
+  return <ErpPanel title="Excepciones de renta" actions={canManageRules ? <ErpButton variant="secondary" onClick={() => setEditingRules(true)}>Reglas por proveedor</ErpButton> : undefined}>
+    <div className="purchase-exception-summary">
+      <p className="fine-print">Todas las compras vigentes suman al total. Para excluir una deducción, marca la compra como no deducible. Confirma las deducciones solo con respaldo.</p>
+      <ErpButton variant="secondary" onClick={() => { setSelected([]); setShowAll(!showAll) }}>
+        {showAll ? 'Ver solo no deducibles' : 'Revisar todas las compras'}
+      </ErpButton>
+    </div>
     {notice ? <p ref={noticeRef} tabIndex={-1} role="status" className="purchase-review-status">{notice}</p> : null}
     {visibleSelection.length ? <div className="purchase-board-actions" aria-label="Acciones para compras seleccionadas">
       <strong>{visibleSelection.length} seleccionadas</strong>
@@ -268,11 +275,12 @@ export function PurchaseClassificationBoard({ token, tenantId, items, documents,
       if (!lane || !canEdit || typeof active.id !== 'string') return
       startMove(visibleSelection.includes(active.id) ? visibleSelection : [active.id], lane.id)
     }}>
-      <div className="purchase-board">
-        {lanes.map((lane) => {
+      <div className={showAll ? 'purchase-board' : 'purchase-board purchase-exceptions'}>
+        {lanes.filter(lane => showAll || lane.id === 'NON_DEDUCTIBLE').map((lane) => {
           const cards = available.filter((item) => item.taxClassification === lane.id)
           const limit = limits[lane.id] ?? pageSize
           return <Lane key={lane.id} id={lane.id} label={lane.label} count={cards.length}>
+            {!showAll && !cards.length ? <p className="fine-print">Sin compras marcadas como no deducibles en esta selección.</p> : null}
             {cards.slice(0, limit).map((item) => <Card
               key={item.id}
               item={item}

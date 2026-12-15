@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiRequest, type TaxAnnualAmounts, type TaxAnnualMetricTotal, type TaxAnnualMonth, type TaxAnnualSummary } from '../../api'
 import { regulatoryCaseHref } from '../../utils/regulatoryLink'
-import { decimalLabel } from '../../utils/annualDocuments'
+import { decimalLabel, fiscalCents, formatCents } from '../../utils/annualDocuments'
 import { ErpButton, ErpDataTable, ErpPanel, ErpStatusBadge } from '../erp'
 
 const months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
@@ -21,6 +21,30 @@ function Total({ value }: { value: TaxAnnualMetricTotal }) {
     <small>{value.knownMonths}/12 meses{value.amount === null && value.knownAmount !== null ? ' · subtotal conocido' : ''}</small>
   </span>
 }
+// Comparar únicamente meses con los tres casilleros, aunque las columnas
+// individuales tengan coberturas distintas. Se suman centavos exactos.
+function FiledTotals({ rows }: { rows: TaxAnnualMonth[] }) {
+  let sales = 0n
+  let purchases = 0n
+  let count = 0
+  const display = (value: bigint) => money(formatCents(value))
+  for (const month of rows) {
+    const { salesBase, purchasesTaxedBase, purchasesUntaxedBase } = month.declared
+    if (!month.filing || salesBase == null || purchasesTaxedBase == null || purchasesUntaxedBase == null) continue
+    sales += fiscalCents(salesBase)
+    purchases += fiscalCents(purchasesTaxedBase) + fiscalCents(purchasesUntaxedBase)
+    count++
+  }
+  return count ? <>
+    <p className="fine-print">{count === 12 ? 'Total anual' : 'Subtotal'} · {count}/12 meses con ventas y ambas bases de compras en el 104 vigente</p>
+    <dl className="annual-totals" aria-label="Bases comparables del 104">
+      <div><dt>Ventas declaradas</dt><dd>{display(sales)}</dd></div>
+      <div><dt>Compras declaradas</dt><dd>{display(purchases)}</dd></div>
+      <div><dt>Ventas − compras</dt><dd>{display(sales - purchases)}</dd></div>
+    </dl>
+  </> : <p className="fine-print">Sin meses con bases completas para comparar ventas y compras declaradas.</p>
+}
+
 export function AnnualFiledTable({ token, tenantId, year, active }: { token: string; tenantId: string; year: number; active: boolean }) {
   const query = useQuery({
     queryKey: ['tax', tenantId, 'annual-summary', year], enabled: active,
@@ -32,6 +56,7 @@ export function AnnualFiledTable({ token, tenantId, year, active }: { token: str
     {query.isPending && <p role="status">Cargando declaraciones del año…</p>}
     {query.error && <div className="annual-list-retry"><p className="form-error" role="alert">No se pudo consultar el resumen: {query.error.message}</p><ErpButton onClick={() => void query.refetch()}>Volver a cargar el resumen</ErpButton></div>}
     {data && !query.error && <>
+      {year >= data.mapping.verifiedFromYear && <FiledTotals rows={data.months} />}
       {year < data.mapping.verifiedFromYear && <p className="form-warning" role="alert">El mapeo de casilleros no está verificado para {year}. Consulta los campos originales en el expediente; no se estiman valores faltantes.</p>}
       <p className="fine-print tax-matrix-scroll-help">Desliza la tabla para ver compras, retenciones y total.</p>
       <ErpDataTable ariaLabel={`Declaraciones mensuales de ${year}`} rows={data.months} rowKey={month => String(month.month)} className="tax-filed-annual-table"

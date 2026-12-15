@@ -7,6 +7,8 @@ alcance y las decisiones.
 
 ## Corte verificado
 
+- **15 de diciembre · Segunda revisión web.** Sobre el PR #133 publicado por Coolify (68b6bf5, 566 pruebas de navegador), se unifican las listas, la mora por cuotas, las excepciones en Compras y el catálogo compacto. El tablero tributario expone documentedPurchasesBase y documentaryDifference en el año y en cada mes, con datos históricos al consultar. Sin reclasificación masiva ni modificación del 104. Verificar ambas suites de navegador en CI y comprobar el despliegue antes de cerrar. La comprobación web con sesión humana continúa pendiente.
+
 - **Revisión web de diciembre.** Resumen distingue movimientos mensuales y cartera
   acumulada. Compras muestra el peso de cada proveedor en el total filtrado.
   Tributario concentra el estado mensual y los accesos a respaldos. Navegación

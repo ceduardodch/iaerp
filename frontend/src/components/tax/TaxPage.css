@@ -590,3 +590,25 @@
   .tax-month-target .tax-summary div { flex-wrap: wrap; gap: .25rem .65rem; }
   .tax-month-target .tax-summary dd { margin-inline-start: auto; }
 }
+
+.annual-control { background: var(--surface-card); border: 1px solid var(--border-divider); border-radius: .65rem; margin-block: 1rem; padding: 1rem; }
+.annual-control-head, .annual-control-head form { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; }
+.annual-control-head h2 { margin: 0 auto 0 0; align-self: center; font: 650 1rem/1.4 var(--font-sans); }
+.annual-control-head :is(form, label, select) { min-width: 0; max-width: 100%; }
+.annual-control-head input { width: 7rem; }
+.annual-totals { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .8rem; margin: .85rem 0; }
+.annual-totals dt { color: var(--text-muted); font-size: var(--text-xs); }
+.annual-totals dd { margin: .25rem 0 0; font-variant-numeric: tabular-nums; font-weight: 650; color: var(--text-heading); overflow-wrap: anywhere; }
+.annual-estimate { border-top: 1px solid var(--border-divider); padding-top: .75rem; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.tax-filed-panel > .annual-totals { padding-inline: 1rem; }
+.annual-ledger tfoot { background: var(--surface-inset); font-weight: 650; }
+@media (min-width: 761px) {
+  .annual-ledger :is(th,td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+}
+@media (max-width: 760px) {
+  .annual-ledger tfoot, .annual-totals { display: block; }
+  .annual-ledger tr { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .annual-ledger :is(td,th) { min-width: 0; overflow-wrap: anywhere; }
+  .annual-totals > div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin-bottom: .4rem; }
+  .annual-totals dd { text-align: right; margin: 0; }
+}

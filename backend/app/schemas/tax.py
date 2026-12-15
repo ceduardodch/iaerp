@@ -359,6 +359,8 @@ class AnnualFiscalMonthRead(APIModel):
     status: str
     is_declared: bool
     sales_base: str
+    documented_purchases_base: str
+    documentary_difference: str
     deductible_purchases_base: str
     income_tax_withheld: str
 
@@ -366,6 +368,8 @@ class AnnualFiscalMonthRead(APIModel):
 class AnnualFiscalRead(APIModel):
     year: int
     sales_base: str
+    documented_purchases_base: str
+    documentary_difference: str
     deductible_purchases_base: str
     non_deductible_purchases_base: str
     pending_review_purchases_base: str

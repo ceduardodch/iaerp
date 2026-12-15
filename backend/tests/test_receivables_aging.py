@@ -15,6 +15,7 @@ from decimal import Decimal
 from app.core.auth import AuthContext
 from app.db.session import SessionFactory
 from app.models.receivables import Receivable, ReceivableInstallment
+from app.schemas.receivables import AccountItemRead
 from app.services.receivables import (
     classify_aging_bucket,
     compute_aging_summary,
@@ -321,3 +322,31 @@ async def test_get_receivable_detail_includes_worst_aging_bucket(client) -> None
     # The worst (most overdue) open installment wins the receivable-level bucket.
     assert body["aging"]["bucket"] == "61-90"
     assert body["aging"]["daysOverdue"] == 70
+
+
+async def test_only_late_installments_contribute_to_overdue_amount(client, monkeypatch) -> None:
+    monkeypatch.setattr("app.services.receivables.today_in_fiscal_timezone", lambda: _AS_OF)
+    receivable_id, _ = await _create_receivable_with_installments(
+        suffix="mixed",
+        due_dates_and_amounts=[
+            (_AS_OF - timedelta(days=40), Decimal("10.12")),
+            (_AS_OF - timedelta(days=1), Decimal("20.03")),
+            (_AS_OF, Decimal("30.50")),
+            (_AS_OF + timedelta(days=15), Decimal("40.70")),
+        ],
+    )
+    token = await token_for(client, "a@iaerp.local", TENANT_A, ["receivables:read"])
+    base = "/api/v1/receivables"
+    [item] = (await client.get(base, headers=auth(token))).json()
+    assert item["status"] == "OVERDUE"
+    assert item["aging"]["daysOverdue"] == 40
+    assert item["openAmount"] == "101.35"
+    assert item["overdueAmount"] == "30.15"
+    detail = (await client.get(f"{base}/{receivable_id}", headers=auth(token))).json()
+    assert detail["overdueAmount"] == item["overdueAmount"]
+    overview = (await client.get(f"{base}/overview", headers=auth(token))).json()
+    assert overview["overdue"] == item["overdueAmount"]
+    assert overview["overdueAccountCount"] == 1
+    assert overview["outstanding"] == item["openAmount"]
+    legacy = {key: value for key, value in item.items() if key != "overdueAmount"}
+    assert AccountItemRead.model_validate(legacy).overdue_amount is None

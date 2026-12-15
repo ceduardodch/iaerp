@@ -82,6 +82,7 @@ async def test_confirmed_mismatch_excluded_from_month_and_year_generic_errors_st
         assert month.recorded.document_purchases_subtotal == Decimal("15")
         assert month.classified_purchases.pending_review_purchases_base == Decimal("15")
         annual = (await dashboard_tax_report(session, context, as_of=issue_date, months=1)).annual
+        assert annual.documented_purchases_base == Decimal("15")
         assert annual.internal_pending_expenses_total == Decimal("15")
         assert annual.internal_pending_expense_count == 1
         assert any("1 cuenta(s) por pagar" in note for note in annual.limitations)

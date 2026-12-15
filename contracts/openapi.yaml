@@ -5731,6 +5731,21 @@ components:
           $ref: "#/components/schemas/NonNegativeDecimal"
         openAmount:
           $ref: "#/components/schemas/NonNegativeDecimal"
+        overdueAmount:
+          description: >-
+            Saldo de las cuotas abiertas vencidas antes de la fecha de corte.
+            Puede faltar en respuestas idempotentes previas al desglose por cuota.
+          oneOf:
+            - $ref: "#/components/schemas/NonNegativeDecimal"
+            - type: "null"
+        invoiceSequential:
+          type: [string, "null"]
+        issueDate:
+          type: [string, "null"]
+          format: date
+        daysSinceInvoice:
+          type: [integer, "null"]
+          minimum: 0
         currency:
           type: string
           const: USD
@@ -6311,6 +6326,7 @@ components:
         outstanding:
           $ref: "#/components/schemas/NonNegativeDecimal"
         overdue:
+          description: Suma de saldos vencidos por cuota. Excluye las que vencen hoy o después.
           $ref: "#/components/schemas/NonNegativeDecimal"
         openAccountCount:
           type: integer

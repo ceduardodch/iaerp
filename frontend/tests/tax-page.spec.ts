@@ -116,6 +116,8 @@ const annualDashboard = {
   annual: {
     year: 2025,
     salesBase: '12000.00',
+    documentedPurchasesBase: '4826.30',
+    documentaryDifference: '7173.70',
     deductiblePurchasesBase: '4300.00',
     nonDeductiblePurchasesBase: '250.00',
     pendingReviewPurchasesBase: '276.30',
@@ -356,10 +358,26 @@ test('muestra el avance anual sin presentar una declaración definitiva', async 
   await expect(panel).toContainText('$3.500,00')
   await expect(panel).toContainText('Compras por revisar')
   await expect(panel).toContainText('no sustituye la declaración anual de renta')
-  await expect(panel.getByLabel('Avance mensual del año fiscal 2025')).toBeVisible()
+  const totals = panel.getByLabel('Avance mensual del año fiscal 2025').locator('tfoot')
+  await expect(totals).toBeVisible()
+  await expect(totals).toContainText('$12.000,00')
+  await expect(totals).toContainText('$4.826,30')
+  await expect(totals).toContainText('$7.173,70')
   await page.getByLabel('Escenario de renta').selectOption('25')
   await expect(page.locator('#tax-income-pulse')).toContainText('Escenario manual al 25 %')
   await expect(page.locator('#tax-income-pulse')).toContainText('Saldo estimado del año')
+  const control = page.getByRole('region', { name: 'Resultado documental de IAERP' })
+  await expect(control).toContainText('$1.925,00')
+  await expect(control).toContainText('$1.064,75')
+  await page.getByLabel('Escenario de renta').selectOption('CUSTOM')
+  await page.getByLabel('Tarifa fija (%)').fill('101')
+  await control.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(control).not.toContainText('Renta estimada al')
+  await page.getByLabel('Tarifa fija (%)').fill('25')
+  await control.getByRole('button', { name: 'Aplicar' }).click()
+  await expect(control).toContainText('Renta estimada al 25 %')
+  await page.getByRole('combobox', { name: 'Año fiscal', exact: true }).selectOption('2024')
+  await expect(page.getByLabel('Escenario de renta')).toHaveValue('NONE')
 })
 
 test('explica el posible saldo a favor sin afirmar que ya procede una devolución', async ({ page }) => {
