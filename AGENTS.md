@@ -91,3 +91,10 @@
 - Ningun agente puede desplegar, tocar produccion, rotar secretos, emitir ante
   SRI produccion o ampliar sus permisos sin autorizacion humana explicita.
 - Los expertos no crean ramas, hacen push, merge o PR sin autorizacion.
+
+## Rondas de revisión por especialidad
+
+Cuando se solicite una ronda de revisión por agentes, sigue
+[el protocolo de revisión](docs/revision-especialistas.md). Delega en los
+revisores pertinentes de `.codex/agents/` y espera sus fichas. Solo el
+coordinador publica en GitHub cuando se pidan issues.
