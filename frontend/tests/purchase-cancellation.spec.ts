@@ -164,6 +164,7 @@ test('permite registrar desde pendientes SRI sin cuenta por pagar y respeta perm
   await expect(page.getByRole('dialog', { name: 'Registrar anulación de compra' })).toBeVisible()
   await page.keyboard.press('Escape')
   await setup(page, { canWrite: false })
+  await page.getByRole('tab', { name: 'Compras', exact: true }).click()
   await page.getByRole('button', { name: 'Pagar', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Registrar anulación' })).toHaveCount(0)
 })

@@ -6,6 +6,10 @@
 > "SKIPPED" mientras otra sesión lo completaba, y tests borrados/debilitados
 > para forzar el CI en verde. Este doc evita que se repita.
 
+## 15 diciembre 2026 · IAERP web
+
+Revisión de Resumen, navegación, Compras y Tributario sobre main 61802a6. QA local con datos de prueba. La validación completa de navegador queda a cargo de CI y la comprobación autenticada de producción sigue pendiente. Sin cambios de datos ni migraciones.
+
 **Última actualización:** 2026-12-08 (America/Guayaquil)
 
 **Cierre del 8 de diciembre.** Historial general de errores y recuperación de

@@ -308,6 +308,34 @@ test('Por cobrar distingue un saldo no disponible de una cartera en cero', async
   await expect(card.locator('strong')).toHaveText('—')
 })
 
+test('resumen ejecutivo muestra cifras del servidor y respeta permisos de los accesos', async ({ page }) => {
+  const metrics = page.getByRole('region', { name: 'Indicadores financieros' })
+  await expect(metrics.locator('article')).toHaveCount(4)
+  await expect(metrics.locator('article').filter({ hasText: 'Ventas autorizadas' })).toContainText('$590,26')
+  await expect(metrics.locator('article').filter({ hasText: 'Compras documentadas' })).toContainText('$115,00')
+  await expect(metrics.locator('article').filter({ hasText: 'Vencido' })).toContainText('$400,00')
+  await expect(metrics.getByRole('button', { name: 'Abrir compras' })).toHaveCount(0)
+  await expect(page.getByText(/Corte preliminar · agosto/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ver períodos de IVA', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('el acceso de compras del resumen abre el listado con permiso de lectura', async ({ page }) => {
+  await page.route('**/api/v1/context', async (route) => {
+    await route.fulfill({ json: {
+      tenantId: '11111111-1111-4111-8111-111111111111',
+      ruc: '1799999999001', name: 'IAERP Demo', roles: ['owner'],
+      scopes: ['context:read', 'tax:read', 'payables:read', 'receivables:read'],
+      automationWritesEnabled: false, defaultPaymentTermsDays: 0,
+    } })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page.getByRole('button', { name: 'Abrir cartera', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Abrir compras', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Cuentas por pagar' })).toBeVisible()
+})
+
 test('dashboard muestra evolución y corte mensual documentado', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Evolución de ventas emitidas' })).toBeVisible()
   // El valor de cada mes vive en la tabla equivalente del gráfico, que es como
@@ -1128,7 +1156,11 @@ test('Por proveedor ordena el neto de todas las páginas y respeta los filtros d
   const groups = panel.locator('summary')
   await expect(groups).toHaveCount(2)
   await expect(groups.nth(0)).toContainText('Servicios Alfa')
+  await expect(panel.locator('.supplier-net')).toContainText('USD 361,00')
   await expect(groups.nth(0)).toContainText('USD 181,00')
+  await expect(groups.nth(0)).toContainText('50,1 %')
+  await expect(groups.nth(1)).toContainText('49,9 %')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await expect(groups.nth(1)).toContainText('USD 180,00')
   expect(requests.some((r) => r.cursor === '100')).toBe(true)
   await groups.nth(0).click()
@@ -1136,6 +1168,14 @@ test('Por proveedor ordena el neto de todas las páginas y respeta los filtros d
   await page.getByRole('combobox', { name: 'Estado', exact: true }).selectOption('OPEN')
   await expect(groups).toHaveCount(1)
   await expect(groups.first()).toContainText('Servicios Beta')
+  await expect(panel.locator('.supplier-net')).toContainText('USD 180,00')
+  await expect(groups.first()).toContainText('100,0 %')
   await page.getByLabel('Buscar compra').fill('inexistente')
   await expect(page.getByRole('heading', { name: 'Sin compras para estos filtros' })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Continuar' }).click()
+  await expect(page.getByRole('tab', { name: 'Por proveedor' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Estado', exact: true })).toHaveValue('OPEN')
+  await expect(page.getByLabel('Buscar compra')).toHaveValue('')
+  await expect(panel.locator('.supplier-net')).toContainText('USD 180,00')
 })

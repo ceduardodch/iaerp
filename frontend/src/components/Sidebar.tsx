@@ -1,4 +1,10 @@
-import { ChevronDown, Menu } from 'lucide-react'
+import {
+  Bell, BriefcaseBusiness, Building2, ChartNoAxesCombined, ChevronDown, CircleAlert,
+  ClipboardList, ContactRound, FileSignature, Files, FolderOpen, Landmark, LayoutDashboard,
+  LogOut, Menu, Package, PanelLeft, ReceiptText, Search, Settings, ShoppingBag, Users, Wallet,
+} from 'lucide-react'
+import type { Party } from '../api'
+import './WorkspaceNavigation.css'
 import { useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth'
@@ -48,6 +54,20 @@ const navigationGroups: NavigationGroup[] = [
 
 const allItems = [overviewItem, ...navigationGroups.flatMap((group) => group.items)]
 
+const sectionIcons = {
+  overview: LayoutDashboard, parties: ContactRound, catalogs: Package, invoices: ReceiptText,
+  purchases: ShoppingBag, receivables: Wallet, organization: Building2, contracts: FileSignature,
+  crm: ChartNoAxesCombined, tax: Landmark, regulatory: FolderOpen, 'action-queue': ClipboardList,
+  payroll: Users, notifications: Bell, errors: CircleAlert,
+}
+const groupIcons: Record<string, typeof BriefcaseBusiness> = {
+  commercial: BriefcaseBusiness, operations: Files, administration: Settings,
+}
+
+function normalized(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es')
+}
+
 function NavigationButton({
   item,
   currentSection,
@@ -57,14 +77,17 @@ function NavigationButton({
   currentSection: Section
   onSelect: (section: Section) => void
 }) {
+  const Icon = sectionIcons[item.id]
   const active = currentSection === item.id
   return (
     <button
       type="button"
       className={active ? 'active' : ''}
+      title={item.label}
       aria-current={active ? 'page' : undefined}
       onClick={() => onSelect(item.id)}
     >
+      <Icon size={18} aria-hidden="true" />
       {item.label}
     </button>
   )
@@ -75,25 +98,40 @@ export function Sidebar({
   onNavigate,
   organizationName,
   ruc,
+  parties,
+  onFindParty,
 }: {
   currentSection: Section
   onNavigate: (section: Section) => void
   organizationName: string
   ruc: string
+  parties: Party[]
+  onFindParty: (party: Party) => void
 }) {
   const auth = useAuth()
-  const navigationRef = useRef<HTMLElement>(null)
   const groupTriggerRefs = useRef<Record<string, HTMLButtonElement | null>>({})
   const [openGroup, setOpenGroup] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const term = normalized(query.trim())
+  const matches = allItems.filter(item => normalized(item.label).includes(term))
+  const contacts = term ? parties.filter(party =>
+    normalized(party.name + ' ' + party.identificationNumber).includes(term),
+  ).slice(0, 8) : []
   const currentItem = allItems.find((item) => item.id === currentSection) ?? overviewItem
 
   useEffect(() => {
-    function closeDesktopMenus(event: MouseEvent) {
-      if (!navigationRef.current?.contains(event.target as Node)) setOpenGroup(null)
-    }
-
-    function closeWithEscape(event: KeyboardEvent) {
+    function onKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (document.querySelector('[role="dialog"]')) return
+        event.preventDefault()
+        setQuery('')
+        setSearchOpen(true)
+        return
+      }
+      if (document.querySelector('[role="dialog"]')) return
       if (event.key !== 'Escape' || !openGroup) return
       event.preventDefault()
       const trigger = groupTriggerRefs.current[openGroup]
@@ -101,31 +139,34 @@ export function Sidebar({
       window.requestAnimationFrame(() => trigger?.focus())
     }
 
-    document.addEventListener('mousedown', closeDesktopMenus)
-    document.addEventListener('keydown', closeWithEscape)
+    document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('mousedown', closeDesktopMenus)
-      document.removeEventListener('keydown', closeWithEscape)
+      document.removeEventListener('keydown', onKey)
     }
   }, [openGroup])
 
   function selectSection(section: Section) {
-    setOpenGroup(null)
+    setSearchOpen(false)
     setMobileMenuOpen(false)
     onNavigate(section)
   }
 
   return (
-    <header className="app-header">
+    <header className={collapsed ? 'app-header rail-compact' : 'app-header'}>
       <div className="app-header-inner">
-        <strong className="app-brand">IAERP</strong>
+        <div className="workspace-brand">
+          <strong className="app-brand"><span className="workspace-mark" aria-hidden="true"><i /><i /><i /></span>IAERP</strong>
+          <button type="button" className="workspace-toggle" aria-label={collapsed ? 'Ampliar navegación' : 'Contraer navegación'}
+            aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelLeft size={18} aria-hidden="true" /></button>
+        </div>
         <span className="app-current-section" aria-hidden="true">{currentItem.label}</span>
 
-        <nav ref={navigationRef} className="app-nav" aria-label="Navegación principal">
+        <nav className="app-nav" aria-label="Navegación principal">
           <NavigationButton item={overviewItem} currentSection={currentSection} onSelect={selectSection} />
           {navigationGroups.map((group) => {
+            const Icon = groupIcons[group.id]!
             const groupActive = group.items.some((item) => item.id === currentSection)
-            const expanded = openGroup === group.id
+            const expanded = !collapsed && openGroup === group.id
             return (
               <div className="app-nav-group" key={group.id}>
                 <button
@@ -133,9 +174,14 @@ export function Sidebar({
                   type="button"
                   className={groupActive ? 'group-active' : ''}
                   aria-expanded={expanded}
-                  aria-controls={`nav-group-${group.id}`}
-                  onClick={() => setOpenGroup(expanded ? null : group.id)}
+                  aria-controls={expanded ? `nav-group-${group.id}` : undefined}
+                  title={group.label}
+                  onClick={() => {
+                    setCollapsed(false)
+                    setOpenGroup(expanded ? null : group.id)
+                  }}
                 >
+                  <Icon aria-hidden="true" size={18} />
                   {group.label}
                   <ChevronDown aria-hidden="true" size={16} />
                 </button>
@@ -151,9 +197,15 @@ export function Sidebar({
           })}
         </nav>
 
+        <button type="button" className="workspace-search" aria-label="Buscar módulos o contactos"
+          aria-keyshortcuts="Control+k Meta+k" onClick={() => { setQuery(''); setSearchOpen(true) }}>
+          <Search size={18} aria-hidden="true" /><span>Buscar módulos o contactos</span><kbd>⌘ K</kbd>
+        </button>
+        <div className="workspace-mobile-company"><strong>{organizationName}</strong>RUC {ruc}</div>
         <div className="app-session">
+          <Building2 aria-hidden="true" size={17} />
           <span title={auth.displayName}>{organizationName} · RUC {ruc}</span>
-          <button type="button" onClick={() => void auth.logout()}>Cerrar sesión</button>
+          <button type="button" onClick={() => void auth.logout()}><LogOut aria-hidden="true" size={17} />Cerrar sesión</button>
         </div>
 
         <button
@@ -168,6 +220,31 @@ export function Sidebar({
         </button>
       </div>
 
+      {searchOpen && (
+        <ErpModal title="Buscar en IAERP" initialFocusSelector="#workspace-query" onClose={() => setSearchOpen(false)}>
+          <div className="workspace-results">
+            <input id="workspace-query" aria-label="Buscar módulo, contacto o identificación" type="search"
+              placeholder="Módulo, contacto o identificación" value={query}
+              onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                if (matches[0]) selectSection(matches[0].id)
+                else if (contacts[0]) {
+                  setSearchOpen(false)
+                  onFindParty(contacts[0])
+                }
+              }} />
+            {matches.map(item => <NavigationButton key={item.id} item={item} currentSection={currentSection} onSelect={selectSection} />)}
+            {contacts.map(party => (
+              <button key={party.id} type="button" onClick={() => { setSearchOpen(false); onFindParty(party) }}>
+                <ContactRound size={18} aria-hidden="true" />
+                <span>{party.name}<small>{party.identificationNumber}</small></span>
+              </button>
+            ))}
+            {!contacts.length && !matches.length && <p role="status">Sin resultados. Prueba con otro nombre o identificación.</p>}
+          </div>
+        </ErpModal>
+      )}
       {mobileMenuOpen ? (
         <ErpModal title="Menú principal" onClose={() => setMobileMenuOpen(false)} variant="drawer" closeLabel="Cerrar menú">
           <nav className="mobile-navigation" aria-label="Navegación principal móvil">

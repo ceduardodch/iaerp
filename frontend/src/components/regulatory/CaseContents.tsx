@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 
@@ -35,7 +35,7 @@ function Attach({ token, tenantId, detail, onSave, onRefresh, onCancel, onAttach
   const [selectionError, setSelectionError] = useState('')
   const active = useRef(true)
   const controller = useRef<AbortController | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true; controller.current = new AbortController()
     return () => { active.current = false; controller.current?.abort() }
   }, [])

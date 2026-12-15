@@ -143,7 +143,7 @@ test('click en card abre modal de detalle sin perder filtros ni contexto', async
   await openCrm(page)
 
   // Fija un filtro de búsqueda antes de abrir el modal
-  await page.getByLabel('Buscar').fill('andes')
+  await page.getByRole('textbox', { name: 'Buscar', exact: true }).fill('andes')
   await expect(page.getByText('ERP para Andes Café')).toBeVisible()
 
   await page.getByRole('button', { name: 'Ver detalles de ERP para Andes Café' }).click()
@@ -166,7 +166,7 @@ test('click en card abre modal de detalle sin perder filtros ni contexto', async
   // Esc cierra y el contexto (filtro) sigue intacto
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByLabel('Buscar')).toHaveValue('andes')
+  await expect(page.getByRole('textbox', { name: 'Buscar', exact: true })).toHaveValue('andes')
 })
 
 test('bulk: selección múltiple y mover con resumen de omitidos', async ({ page }) => {
@@ -219,7 +219,7 @@ test('filtros avanzados: score, temperatura y fechas', async ({ page }) => {
 
 test('búsqueda por email del contacto', async ({ page }) => {
   await openCrm(page)
-  await page.getByLabel('Buscar').fill('ventas@norte.ec')
+  await page.getByRole('textbox', { name: 'Buscar', exact: true }).fill('ventas@norte.ec')
   await expect(page.getByText('Kit contable')).toBeVisible()
   await expect(page.getByText('ERP para Andes Café')).toHaveCount(0)
 })

@@ -221,17 +221,30 @@ export function TaxPage({
   tenantId,
   canWrite,
   initialTab = 'year',
+  restoreView = true,
 }: {
   token: string
   tenantId: string
   canWrite: boolean
   initialTab?: TaxTab
+  restoreView?: boolean
 }) {
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState<TaxTab>(initialTab)
-  const [year, setYear] = useState(fiscalYear)
+  const [savedView] = useState(() => {
+    if (!restoreView) return null
+    const view = window.history.state?.taxView
+    if (view?.tenantId !== tenantId) return null
+    return {
+      tab: view.tab === 'year' || view.tab === 'month' || view.tab === 'retentions' ? view.tab as TaxTab : initialTab,
+      year: Number.isInteger(view.year) && view.year >= 2000 && view.year <= 2100 ? Number(view.year) : fiscalYear(),
+      periodId: typeof view.periodId === 'string' ? view.periodId : null,
+    }
+  })
+  const [tab, setTab] = useState<TaxTab>(savedView?.tab ?? initialTab)
+  const [year, setYear] = useState(() => savedView?.year ?? fiscalYear())
   const uploadDisclosureRef = useRef<HTMLDetailsElement>(null)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string | null>(null)
+  const periodPickerRef = useRef<HTMLDetailsElement>(null)
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string | null>(savedView?.periodId ?? null)
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [atsPaymentMethod, setAtsPaymentMethod] = useState('20')
   const [atsForeignChoices, setAtsForeignChoices] = useState<Record<string, string>>({})
@@ -254,8 +267,22 @@ export function TaxPage({
     () => (periodsQuery.data ?? []).filter((period) => period.obligationType === 'IVA'),
     [periodsQuery.data],
   )
-  const activePeriodId = selectedPeriodId ?? periods[0]?.id ?? null
-  const activePeriod = periods.find((period) => period.id === activePeriodId) ?? null
+  const activePeriod = periods.find((period) => period.id === selectedPeriodId) ?? periods[0]
+  const activePeriodId = activePeriod?.id ?? null
+
+  useEffect(() => {
+    const periodId = periodsQuery.isSuccess ? activePeriodId : selectedPeriodId
+    window.history.replaceState({ ...window.history.state, taxView: { tenantId, tab, year, periodId } }, '')
+  }, [tenantId, tab, year, activePeriodId, selectedPeriodId, periodsQuery.isSuccess])
+
+  useEffect(() => () => {
+    if (window.history.state?.taxView?.tenantId === tenantId) {
+      const state = { ...window.history.state }
+      delete state.taxView
+      window.history.replaceState(state, '')
+    }
+  }, [tenantId])
+
   useEffect(() => {
     setAtsPaymentMethod('20')
     setAtsForeignChoices({})
@@ -625,6 +652,15 @@ export function TaxPage({
   }
 
   const summary = ivaQuery.data
+  const incomplete = summary?.isPreliminary && summary.status !== 'DECLARADO'
+  const hasCredit = Number(summary?.amounts.creditoAFavor ?? '0') > 0
+  const ivaBalance = hasCredit ? summary?.amounts.creditoAFavor : summary?.amounts.saldoAPagar
+  function focusMonthPanel(id: string) {
+    const panel = document.getElementById(id)
+    panel?.focus({ preventScroll: true })
+    panel?.scrollIntoView({ block: 'start' })
+  }
+
   const pendingReceived = (documentsQuery.data ?? []).filter(document =>
     document.direction === 'RECIBIDO' && document.isPreliminary,
   )
@@ -839,7 +875,71 @@ export function TaxPage({
       </div>
       <div role="tabpanel" id="tax-panel-month" aria-labelledby="tax-tab-month" hidden={tab !== 'month'}>
       <section id="tax-section-month" className="tax-onepage-section" aria-labelledby="tax-month-title">
-        <h2 id="tax-month-title" className="tax-section-title">Mes y declaración</h2>
+        <h2 id="tax-month-title" className="sr-only">Mes y declaración</h2>
+        {periodsQuery.isPending ? <p aria-busy="true">Consultando los períodos de IVA…</p> :
+          periodsQuery.error ? <p className="form-error" role="alert">No se pudieron consultar los períodos. <ErpButton variant="ghost" onClick={() => void periodsQuery.refetch()}>Reintentar</ErpButton></p> :
+          activePeriod ? (
+            <details ref={periodPickerRef} className="tax-tools-disclosure tax-period-picker">
+              <summary>
+                <strong>{monthName(activePeriod.month)} {activePeriod.year}</strong>
+                <span>Cambiar período</span>
+              </summary>
+              <div className="tax-periods">
+                {periodsByYear.map(([periodYear, yearPeriods]) => (
+                  <div key={periodYear} className="tax-year-group">
+                    <p className="tax-year-label">{periodYear}</p>
+                    <div className="tax-period-list">
+                      {yearPeriods.sort((a, b) => b.month - a.month).map(period => (
+                        <button
+                          key={period.id}
+                          type="button"
+                          className={`tax-period ${period.id === activePeriodId ? 'active' : ''}`}
+                          aria-pressed={period.id === activePeriodId}
+                          onClick={() => {
+                            setSelectedPeriodId(period.id)
+                            const picker = periodPickerRef.current
+                            if (picker) {
+                              picker.open = false
+                              picker.querySelector('summary')?.focus()
+                            }
+                          }}
+                        >
+                          <strong>{monthName(period.month)}</strong>
+                          <ErpStatusBadge tone={STATUS_TONES[period.status] ?? 'neutral'}>
+                            {STATUS_LABELS[period.status] ?? period.status}
+                          </ErpStatusBadge>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          ) : <ErpEmptyState title="Sin periodos" description="El primer archivo del SRI crea el período según la fecha de emisión de sus comprobantes." />}
+        {activePeriod && ivaQuery.isPending && <p aria-busy="true">Consultando el IVA del período…</p>}
+        {ivaQuery.error && <p className="form-error" role="alert">No se pudo consultar el IVA. <ErpButton variant="ghost" onClick={() => void ivaQuery.refetch()}>Reintentar</ErpButton></p>}
+        {summary && (
+          <section className="tax-close" aria-label="Cierre mensual de IVA">
+            <div className="tax-close-state">
+              <ErpStatusBadge tone={incomplete ? 'warning' : STATUS_TONES[summary.status] ?? 'neutral'}>
+                {incomplete ? 'Revisión pendiente' : STATUS_LABELS[summary.status] ?? summary.status}
+              </ErpStatusBadge>
+              <span>{summary.isPreliminary ? 'Cálculo parcial de IAERP' : 'Cálculo de IAERP'}</span>
+              {summary.isPreliminary && summary.pendingPurchaseCount > 0 && (
+                <span>{summary.pendingPurchaseCount === 1 ? '1 compra sin XML' : `${summary.pendingPurchaseCount} compras sin XML`}</span>
+              )}
+            </div>
+            <div className="tax-close-balance">
+              <span>{hasCredit ? 'IVA propio a favor' : 'IVA propio por pagar'}</span>
+              <strong>{ivaBalance == null ? 'Sin dato' : formatDashboardCurrency(ivaBalance)}</strong>
+            </div>
+            <nav aria-label="Ir al detalle del período">
+              <ErpButton variant="ghost" onClick={() => focusMonthPanel('tax-month-totals')}>Ver desglose</ErpButton>
+              <ErpButton variant="ghost" onClick={() => focusMonthPanel('tax-month-documents')}>Ver respaldos</ErpButton>
+              <ErpButton variant="secondary" onClick={() => focusMonthPanel('tax-month-form')}>Ir al 104</ErpButton>
+            </nav>
+          </section>
+        )}
 
       {canWrite && <details ref={uploadDisclosureRef} className="tax-tools-disclosure tax-upload-disclosure">
         <summary>Cargar comprobantes del SRI</summary>
@@ -966,44 +1066,6 @@ export function TaxPage({
       </ErpPanel>
 
       </details>}
-      <section className="split-layout erp-list-only">
-        <ErpPanel title="Periodos" count={periods.length}>
-          {periods.length === 0 ? (
-            <ErpEmptyState
-              title="Sin periodos"
-              description="Carga un archivo del SRI: el periodo se crea con la fecha real de emisión de los comprobantes."
-            />
-          ) : (
-            <div className="tax-periods">
-              {periodsByYear.map(([year, yearPeriods]) => (
-                <div key={year} className="tax-year-group">
-                  {/* Clase propia: `.section-number` está oculta por el rediseño. */}
-                  <p className="tax-year-label">{year}</p>
-                  <div className="tax-period-list">
-                    {yearPeriods
-                      .sort((a, b) => b.month - a.month)
-                      .map((period) => (
-                        <button
-                          key={period.id}
-                          type="button"
-                          className={`tax-period ${period.id === activePeriodId ? 'active' : ''}`}
-                          aria-pressed={period.id === activePeriodId}
-                          onClick={() => setSelectedPeriodId(period.id)}
-                        >
-                          <strong>{monthName(period.month)}</strong>
-                          <ErpStatusBadge tone={STATUS_TONES[period.status] ?? 'neutral'}>
-                            {STATUS_LABELS[period.status] ?? period.status}
-                          </ErpStatusBadge>
-                        </button>
-                      ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </ErpPanel>
-      </section>
-
       {summary ? (
         <>
           {importIssued.data ? (
@@ -1074,7 +1136,11 @@ export function TaxPage({
           ) : (
             <div className="tax-readiness tax-readiness-ready" role="status">
               <strong>Desglose por tarifa completo.</strong>
-              <p>Ya puedes revisar los casilleros y el crédito tributario antes de declarar.</p>
+              <p>{summary.status === 'DECLARADO'
+                ? 'IVA registrado como presentado. Consulta los valores declarados en el resumen anual.'
+                : summary.requiresExternalReview
+                  ? 'Revisa la presentación externa y adjunta el acuse de IVA.'
+                  : 'Revisa los casilleros y el crédito tributario antes de declarar.'}</p>
             </div>
           )}
 
@@ -1189,6 +1255,7 @@ export function TaxPage({
             </ErpPanel>
           ) : null}
 
+          <div id="tax-month-form" className="tax-month-target" tabIndex={-1}>
           <ErpPanel
             title={`Formulario 104 · ${monthName(summary.month)} ${summary.year}`}
             actions={<>
@@ -1357,6 +1424,8 @@ export function TaxPage({
             ) : null}
           </ErpPanel>
 
+          </div>
+          <div id="tax-month-totals" className="tax-month-target" tabIndex={-1}>
           <ErpPanel title="Resumen del periodo">
             <dl className="tax-summary">
               <div><dt>Ventas brutas</dt><dd>${summary.amounts.ventasBrutas ?? '0.00'}</dd></div>
@@ -1388,18 +1457,17 @@ export function TaxPage({
                   <dd>${summary.amounts.retencionesIva100Efectuadas}</dd></div>
               )}
               <div className="tax-total">
-                <dt>{Number(summary.amounts.creditoAFavor ?? '0') > 0 ? 'Crédito a favor por IVA propio' : 'Saldo a pagar por IVA propio'}</dt>
-                <dd>
-                  $
-                  {Number(summary.amounts.creditoAFavor ?? '0') > 0
-                    ? summary.amounts.creditoAFavor
-                    : (summary.amounts.saldoAPagar ?? '0.00')}
-                </dd>
+                <dt>{hasCredit ? 'Crédito a favor por IVA propio' : 'Saldo a pagar por IVA propio'}</dt>
+                <dd>{ivaBalance == null ? 'Sin dato' : `$${ivaBalance}`}</dd>
               </div>
             </dl>
           </ErpPanel>
 
-          <ErpPanel title="Documentos usados" count={documentsQuery.data?.length ?? 0}>
+          </div>
+          <div id="tax-month-documents" className="tax-month-target" tabIndex={-1}>
+          <ErpPanel title="Documentos usados" count={documentsQuery.data?.length}>
+            {documentsQuery.isPending && <p aria-busy="true">Cargando respaldos…</p>}
+            {documentsQuery.error && <p role="alert" className="form-error">No se pudieron consultar los respaldos. <ErpButton variant="ghost" onClick={() => void documentsQuery.refetch()}>Reintentar</ErpButton></p>}
             {(classificationsQuery.data ?? []).length ? <label className="tax-group-select">Agrupar por tag<select value={groupByClassificationId} onChange={(event) => setGroupByClassificationId(event.target.value)}><option value="">Tipo de comprobante</option>{classificationsQuery.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : null}
             <div className="tax-document-groups" aria-label="Documentos del periodo agrupados">
               {visibleDocumentGroups.filter((group) => group.items.length > 0).map((group) => (
@@ -1429,7 +1497,7 @@ export function TaxPage({
                   </div>
                 </details>
               ))}
-              {(documentsQuery.data ?? []).length === 0 ? (
+              {documentsQuery.isSuccess && documentsQuery.data.length === 0 ? (
                 <ErpEmptyState
                   title="Sin comprobantes"
                   description="Carga los XML o el TXT del portal para este periodo."
@@ -1437,6 +1505,7 @@ export function TaxPage({
               ) : null}
             </div>
           </ErpPanel>
+          </div>
         </>
       ) : null}
       </section>

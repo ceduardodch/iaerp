@@ -506,7 +506,7 @@
 
 .tax-section-tabs { min-width: 0; margin-block-end: 1rem; }
 .tax-section-tabs .erp-toolbar { display: block; padding: .35rem; }
-.tax-section-tabs .erp-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; gap: .4rem; }
+.tax-section-tabs .erp-tabs { display: flex; flex-wrap: wrap; max-width: 100%; gap: .4rem; }
 .tax-section-tabs .erp-tab { flex: none; position: relative; margin-block-end: .2rem; }
 .tax-section-tabs .erp-tab[aria-selected="true"]::after { content: ''; position: absolute; inset: auto .7rem -.2rem; border-block-end: 3px solid currentColor; }
 .tax-tools-disclosure { margin-block: 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--surface-card); }
@@ -538,3 +538,55 @@
 
 .tax-matrix-scroll-help { display: none; }
 @media (max-width: 600px) { .tax-matrix-scroll-help { display: block; margin: .7rem 1rem; } }
+
+#tax-section-month { margin-top: .75rem; }
+.tax-period-picker > summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.tax-period-picker > summary strong { font-size: 1rem; }
+.tax-period-picker > summary span { color: #2454c5; font-size: .82rem; }
+.tax-period-picker > summary span::after { content: '⌄'; margin-inline-start: .4rem; }
+.tax-period-picker[open] > summary span::after { content: '⌃'; }
+.tax-period-picker .tax-periods { padding-bottom: 1rem; }
+.tax-period-picker .tax-period-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); }
+.tax-period-picker .tax-period { min-width: 0; }
+.tax-close {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .9rem 2rem;
+  padding: 1rem;
+  background: var(--surface-card);
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid #285bdb;
+  border-radius: .75rem;
+}
+.tax-close-state, .tax-close-balance { display: grid; justify-items: start; gap: .25rem; font-size: .82rem; }
+.tax-close-balance strong { color: var(--text-heading); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.tax-close nav { display: flex; flex-wrap: wrap; margin-inline-start: auto; gap: .25rem; }
+.tax-month-target { scroll-margin-block-start: 6rem; margin-block-start: 1rem; min-width: 0; }
+.tax-month-target:focus-visible { outline: 3px solid #285bdb; outline-offset: 2px; }
+.tax-month-target .panel-heading, .tax-month-target .erp-panel-heading-side { flex-wrap: wrap; gap: .6rem; min-width: 0; }
+.tax-month-target .erp-panel-heading-side .erp-button { white-space: normal; }
+.tax-month-target .tax-summary { width: 100%; padding: .5rem 1rem 1rem; }
+.tax-month-target .tax-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+.tax-month-target .tax-summary div:first-child { border-top: none; }
+.tax-month-target .tax-summary .tax-total { color: var(--text-heading); }
+.tax-month-target .tax-summary .tax-total > * { font-size: 1rem; }
+#tax-month-form .form-field, #tax-month-form fieldset, #tax-month-form select, #tax-month-form input { min-width: 0; max-width: 100%; }
+.tax-readiness > div { min-width: 0; overflow-wrap: anywhere; }
+.tax-readiness .tax-readiness-actions { flex-shrink: 1; }
+@media (max-width: 660px) {
+  .tax-section-tabs .erp-tabs { display: grid; grid-template-columns: 1fr 1.3fr 1.1fr; gap: .15rem; }
+  .tax-section-tabs .erp-tab { min-width: 0; min-height: 44px; padding: .5rem .12rem; white-space: normal; overflow-wrap: anywhere; }
+  .tax-section-tabs .erp-toolbar { padding-inline: 0; }
+  .tax-close { padding: .8rem; gap: .65rem; }
+  .tax-close-state { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  .tax-close-balance { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .tax-close nav { width: 100%; margin: 0; }
+  .tax-close nav .erp-button { flex: 1 1 4rem; min-height: 44px; padding: .4rem .25rem; white-space: normal; }
+  .tax-month-target .panel-heading { padding: 1rem; }
+  .tax-month-target .erp-panel-heading-side { width: 100%; }
+  #tax-month-form .erp-panel-heading-side > span { flex-basis: 100%; }
+  #tax-month-form .erp-panel-heading-side .erp-button { flex: 1 1 7rem; min-height: 44px; }
+  .tax-month-target .tax-summary div { flex-wrap: wrap; gap: .25rem .65rem; }
+  .tax-month-target .tax-summary dd { margin-inline-start: auto; }
+}

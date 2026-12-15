@@ -232,9 +232,10 @@ posiciones de acciones.
   `Tributario`); y `Administracion` (`Catalogos`, `Empresa`, `Nómina`, `Avisos`,
   `Errores`). El historial de errores usa la plantilla Listado con filtros de
   fecha/origen y descarga JSON en `ErpToolbar`; no tiene alta manual.
-- En desktop, `Resumen` es un acceso directo y los otros grupos abren menus
-  cortos. El grupo y el modulo activos deben quedar señalados.
-- En movil, la cabecera muestra la marca, la seccion actual y un boton `Menu`.
+- En escritorio, la barra lateral plegable ofrece Resumen y grupos desplegables.
+  La cabecera identifica la empresa y permite buscar módulos y contactos con
+  Ctrl+K o Cmd+K. Los resultados se limitan a contactos del contexto activo.
+- En móvil, la cabecera muestra sección, empresa, RUC, búsqueda y menú.
   El boton abre un panel lateral con todos los grupos; no se usa una fila
   horizontal de modulos.
 - El panel movil se cierra con `Escape`, clic exterior, el boton de cierre o al

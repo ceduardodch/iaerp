@@ -176,6 +176,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }
 
   async function logout() {
+    const state = { ...window.history.state }
+    delete state.iaerpView
+    delete state.purchaseView
+    delete state.taxView
+    window.history.replaceState(state, '')
     if (authMode === 'dev') {
       sessionStorage.removeItem(storageKey)
       setStored(null)
