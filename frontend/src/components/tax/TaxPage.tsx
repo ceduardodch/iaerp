@@ -18,19 +18,9 @@ import {
 } from '../../api'
 import { ErpButton, ErpDataTable, ErpEmptyState, ErpMetricGrid, ErpPageHeader, ErpPanel, ErpStatusBadge, ErpTabs, ErpToolbar } from '../erp'
 import { AnnualYearSelect } from '../erp/AnnualList'
-import { fiscalYear } from '../../utils/annualDocuments'
+import { fiscalYear, fiscalCents, formatCents } from '../../utils/annualDocuments'
 import { AnnualFiledTable } from './AnnualFiledTable'
 import './TaxPage.css'
-
-function fiscalCents(value: string): bigint {
-  const [whole, fraction = ''] = value.split('.')
-  return BigInt(whole + fraction.padEnd(2, '0'))
-}
-
-function formatCents(value: bigint): string {
-  const magnitude = value < 0n ? -value : value
-  return `${value < 0n ? '-' : ''}${magnitude / 100n}.${String(magnitude % 100n).padStart(2, '0')}`
-}
 
 function groupPurchasesBySupplier(documents: TaxFiscalDocument[]) {
   type Supplier = { key: string; name: string; identification: string; cents: bigint; preliminary: number; items: TaxFiscalDocument[] }
@@ -255,7 +245,9 @@ export function TaxPage({
   const [openDossierId, setOpenDossierId] = useState<string | null>(null)
   const [exceptionEvidence, setExceptionEvidence] = useState<Record<string, string>>({})
   const [groupByClassificationId, setGroupByClassificationId] = useState('')
-  const [incomeTaxScenario, setIncomeTaxScenario] = useState<'NONE' | '25'>('NONE')
+  const [incomeTaxScenario, setIncomeTaxScenario] = useState<'NONE' | '25' | 'CUSTOM'>('NONE')
+  const [manualRate, setManualRate] = useState('')
+  const [draftRate, setDraftRate] = useState('')
   const evidenceInputRef = useRef<HTMLInputElement>(null)
 
   const periodsQuery = useQuery({
@@ -295,16 +287,18 @@ export function TaxPage({
     : undefined
   const dashboardParameters = new URLSearchParams()
   if (dashboardAsOf) dashboardParameters.set('as_of', dashboardAsOf)
-  if (incomeTaxScenario === '25') dashboardParameters.set('income_tax_rate', '25')
+  const appliedRate = incomeTaxScenario === '25' ? '25' : manualRate
+  if (appliedRate) dashboardParameters.set('income_tax_rate', appliedRate)
   const dashboardQueryString = dashboardParameters.toString()
   const dashboardQuery = useQuery({
-    queryKey: ['tax', tenantId, 'dashboard', dashboardAsOf, incomeTaxScenario],
+    queryKey: ['tax', tenantId, 'dashboard', dashboardAsOf, appliedRate],
     queryFn: () => apiRequest<DashboardTax>(
       token,
       `/tax/dashboard${dashboardQueryString ? `?${dashboardQueryString}` : ''}`,
     ),
   })
 
+  const annual = dashboardQuery.data?.annual
   const ivaQuery = useQuery({
     queryKey: ['tax', tenantId, 'iva', activePeriodId],
     queryFn: () => apiRequest<TaxIvaSummary>(token, `/tax/periods/${activePeriodId}/iva`),
@@ -765,9 +759,60 @@ export function TaxPage({
         <ErpTabs ariaLabel="Secciones de Tributario" idPrefix="tax-tab" value={tab} onChange={setTab}
           tabs={[{ value: 'year', label: 'Resumen anual' }, { value: 'month', label: 'Declaración mensual' }, { value: 'retentions', label: 'Retenciones' }]} />
       </ErpToolbar></div>
-      {tab !== 'month' ? <ErpToolbar ariaLabel="Ejercicio tributario"><AnnualYearSelect label="Año fiscal" year={year} onChange={setYear} /></ErpToolbar> : null}
+      {tab !== 'month' ? <ErpToolbar ariaLabel="Ejercicio tributario"><AnnualYearSelect label="Año fiscal" year={year} onChange={next => {
+        setYear(next)
+        setIncomeTaxScenario('NONE')
+        setManualRate('')
+        setDraftRate('')
+      }} /></ErpToolbar> : null}
 
       <div role="tabpanel" id="tax-panel-year" aria-labelledby="tax-tab-year" hidden={tab !== 'year'}>
+        <section className="annual-control" aria-label="Resultado documental de IAERP">
+          <div className="annual-control-head">
+            <h2>Movimientos de IAERP · {year}</h2>
+            <label>Escenario de renta
+              <select value={incomeTaxScenario} onChange={event => {
+                setIncomeTaxScenario(event.target.value as 'NONE' | '25' | 'CUSTOM')
+                setManualRate('')
+                setDraftRate('')
+              }}>
+                <option value="NONE">Sin tarifa</option>
+                <option value="25">25 % · sociedades, régimen general</option>
+                <option value="CUSTOM">Otra tarifa fija</option>
+              </select>
+            </label>
+            {incomeTaxScenario === 'CUSTOM' && <form onSubmit={event => {
+              event.preventDefault()
+              setManualRate(draftRate)
+            }}>
+              <label>Tarifa fija (%)
+                <input type="number" min="0.01" max="100" step="0.01" required value={draftRate}
+                  onChange={event => { setDraftRate(event.target.value); setManualRate('') }} />
+              </label>
+              <ErpButton type="submit">Aplicar</ErpButton>
+            </form>}
+          </div>
+          {dashboardQuery.isPending ? <p role="status">Consultando el año…</p> :
+            dashboardQuery.error ? <p role="alert">No se pudo calcular el resultado anual. <ErpButton onClick={() => void dashboardQuery.refetch()}>Reintentar</ErpButton></p> :
+            annual && annual.year === year ? <>
+              <dl className="annual-totals">
+                <div><dt>Ventas sin IVA</dt><dd>{formatDashboardCurrency(annual.salesBase)}</dd></div>
+                <div><dt>Compras totales (base)</dt><dd>{annual.documentedPurchasesBase == null ? 'Sin dato' : formatDashboardCurrency(annual.documentedPurchasesBase)}</dd></div>
+                <div><dt>Ventas − compras</dt><dd>{annual.documentaryDifference == null ? 'Sin dato' : formatDashboardCurrency(annual.documentaryDifference)}</dd></div>
+              </dl>
+              <p className="fine-print">Importes sin IVA por fecha de emisión. Incluye ventas de Facturación, compras sin clasificar, preliminares y liquidaciones emitidas. Excluye cuentas manuales sin comprobante fiscal. La diferencia no equivale a utilidad fiscal.</p>
+              {annual.preliminaryDocumentCount > 0 && <p className="fine-print">Corte parcial · {annual.preliminaryDocumentCount} comprobante(s) preliminares.</p>}
+              {annual.projectedEstimatedIncomeTax != null && annual.projectedEstimatedBalance != null && appliedRate && <>
+                <dl className="annual-totals annual-estimate">
+                  <div><dt>Ventas − deducibles confirmadas</dt><dd>{formatDashboardCurrency(annual.resultBeforeAdjustments)}</dd></div>
+                  <div><dt>Renta estimada al {appliedRate} %</dt><dd>{formatDashboardCurrency(annual.projectedEstimatedIncomeTax)}</dd></div>
+                  <div><dt>Retenciones de renta</dt><dd>{formatDashboardCurrency(annual.incomeTaxWithheld)}</dd></div>
+                  <div><dt>{annual.projectedEstimatedBalance.startsWith('-') ? 'Posible saldo a favor' : 'Posible pago'}</dt><dd>{formatDashboardCurrency(annual.projectedEstimatedBalance.replace(/^-/, ''))}</dd></div>
+                </dl>
+                <p className="fine-print">Simulación antes de conciliación tributaria. Compras recibidas por revisar · {formatDashboardCurrency(annual.pendingReviewPurchasesBase)}. Las liquidaciones emitidas y sus notas solo cuentan en el control documental. No aplica a tablas progresivas ni a regímenes sobre ingresos brutos.</p>
+              </>}
+            </> : <p className="fine-print">Sin información documental para este ejercicio.</p>}
+        </section>
         <AnnualFiledTable token={token} tenantId={tenantId} year={year} active={tab === 'year'} />
         <details className="tax-tools-disclosure tax-model-disclosure">
           <summary>Ver control y escenario de IAERP</summary>
@@ -788,13 +833,7 @@ export function TaxPage({
                     ? `Hasta ${monthName(dashboardQuery.data.annual.lastDeclaredMonth)}`
                     : 'Sin IVA presentado'}
                 </ErpStatusBadge>
-                <label>
-                  Escenario de renta
-                  <select value={incomeTaxScenario} onChange={(event) => setIncomeTaxScenario(event.target.value as 'NONE' | '25')}>
-                    <option value="NONE">Sin tarifa</option>
-                    <option value="25">25 % referencial</option>
-                  </select>
-                </label>
+
               </div>
               <ErpMetricGrid ariaLabel="Corte documental y proyección anual">
                 <article className="metric-card">
@@ -852,12 +891,22 @@ export function TaxPage({
                 </ErpMetricGrid>
                 <ErpDataTable
                   ariaLabel={`Avance mensual del año fiscal ${dashboardQuery.data.annual.year}`}
+                  className="annual-ledger"
                   rows={dashboardQuery.data.annual.months}
+                  footerCells={[
+                    'Total anual', 'IAERP', formatDashboardCurrency(dashboardQuery.data.annual.salesBase),
+                    dashboardQuery.data.annual.documentedPurchasesBase == null ? '—' : formatDashboardCurrency(dashboardQuery.data.annual.documentedPurchasesBase),
+                    dashboardQuery.data.annual.documentaryDifference == null ? '—' : formatDashboardCurrency(dashboardQuery.data.annual.documentaryDifference),
+                    formatDashboardCurrency(dashboardQuery.data.annual.deductiblePurchasesBase),
+                    formatDashboardCurrency(dashboardQuery.data.annual.incomeTaxWithheld),
+                  ]}
                   rowKey={(month) => String(month.month)}
                   columns={[
                     { header: 'Mes', mobileLabel: 'Mes', cell: (month) => <>{monthName(month.month)}</> },
                     { header: 'Estado', mobileLabel: 'Estado', cell: (month) => <ErpStatusBadge tone={month.isDeclared ? 'success' : 'neutral'}>{month.isDeclared ? 'IVA presentado' : 'Mes abierto'}</ErpStatusBadge> },
                     { header: 'Ventas', mobileLabel: 'Ventas', cell: (month) => <>{formatDashboardCurrency(month.salesBase)}</> },
+                    { header: 'Compras', mobileLabel: 'Compras', cell: month => month.documentedPurchasesBase == null ? '—' : formatDashboardCurrency(month.documentedPurchasesBase) },
+                    { header: 'Ventas − compras', mobileLabel: 'Ventas − compras', cell: month => month.documentaryDifference == null ? '—' : formatDashboardCurrency(month.documentaryDifference) },
                     { header: 'Compras deducibles', mobileLabel: 'Compras deducibles', cell: (month) => <>{formatDashboardCurrency(month.deductiblePurchasesBase)}</> },
                     { header: 'Retención de renta', mobileLabel: 'Retención de renta', cell: (month) => <>{formatDashboardCurrency(month.incomeTaxWithheld)}</> },
                   ]}

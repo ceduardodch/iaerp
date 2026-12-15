@@ -130,6 +130,7 @@ async def test_cancel_preserves_history_excludes_tax_dashboard_and_debt(client, 
         before_report = await reporting.dashboard_tax_report(
             session, _context(), as_of=date(2026, 8, 10), months=6
         )
+        assert before_report.annual.documented_purchases_base == Decimal("100.00")
         assert before_report.annual.deductible_purchases_base == Decimal("100.00")
         assert before_report.annual.internal_real_expenses_total == Decimal("115.00")
     async with SessionFactory() as session:
@@ -184,6 +185,7 @@ async def test_cancel_preserves_history_excludes_tax_dashboard_and_debt(client, 
         assert dashboard.current_month.purchase_count == 0
         assert dashboard.current_month.purchases_total == Decimal("0.00")
         assert dashboard.annual.internal_real_expenses_total == Decimal("0.00")
+        assert dashboard.annual.documented_purchases_base == Decimal("0.00")
         assert dashboard.annual.deductible_purchases_base == Decimal("0.00")
         assert (
             await session.scalar(

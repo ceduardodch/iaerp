@@ -87,13 +87,13 @@
   .purchase-sri-table .purchase-sri-date-cell, .purchase-sri-table .purchase-sri-total-cell { grid-row: auto; color: var(--muted); font-size: var(--text-xs); }
   .purchase-sri-table .purchase-sri-evidence-cell { margin-top: .25rem; }
   .purchase-sri-table .purchase-sri-action-cell { grid-column: 1 / -1; width: 100%; margin-top: .5rem; }
-  .purchase-sri-table .purchase-sri-action-cell .erp-button { width: 100%; }
+
   .purchase-list-table tr[aria-selected] { grid-template-columns: 44px minmax(0, 1fr); gap: .35rem .75rem; }
   .purchase-list-table tr[aria-selected] td:nth-child(n) { grid-column: 2; width: auto; color: inherit; font-size: inherit; }
   .purchase-list-table tr[aria-selected] > td.purchase-sri-select-cell { grid-column: 1 !important; grid-row: 1 / span 4; align-self: start; width: 44px !important; padding: 0 !important; }
   .purchase-list-table tr[aria-selected] > td:nth-child(2) { grid-row: 1; }
   .purchase-list-table tr[aria-selected] > td:last-child { grid-column: 1 / -1; margin-top: .5rem; }
-  .purchase-list-table tr[aria-selected] > td:last-child .erp-button { width: 100%; }
+
 }
 
 /* Cabecera de cada grupo del listado (mes o tag). */
@@ -200,7 +200,38 @@
 .purchase-rule-form.purchase-cancellation-form { padding: 0; }
 .purchase-cancellation-form p { margin: 0; }
 
-.purchase-row-cancel { margin-top: .5rem; min-height: 44px; min-width: 44px; }
+/* Compact visual treatment with full-height touch targets. */
+.purchase-list-table .erp-button.purchase-row-cancel,
+.erp-button.purchase-cancel-link {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 .3rem;
+  color: var(--danger);
+  font-size: .78rem;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .18rem;
+}
+.purchase-list-table .erp-button.purchase-row-cancel:hover,
+.erp-button.purchase-cancel-link:hover { background: #fff1ef; }
+.purchase-row-actions { display: flex; flex-wrap: wrap; gap: .15rem .5rem; }
+.purchase-list-table .purchase-row-actions .erp-button,
+.purchase-sri-table .purchase-sri-action-cell .erp-button {
+  width: auto;
+  min-height: 44px;
+  padding: .25rem .4rem;
+}
+.purchase-row-actions .erp-button { white-space: normal; }
+.purchase-classification-cell { font-size: .8rem; }
+.purchase-exception-summary { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; margin: .75rem 1rem; }
+.purchase-exception-summary p { flex: 1 1 20rem; margin: 0; }
+.purchase-board.purchase-exceptions { grid-template-columns: minmax(0, 1fr); }
+.purchase-exceptions .purchase-board-lane { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); align-content: start; gap: .75rem; }
+.purchase-exceptions .purchase-board-lane h3 { grid-column: 1 / -1; }
+.purchase-exceptions .purchase-board-card + .purchase-board-card { margin: 0; }
 
 .purchase-tools .erp-toolbar {
   display: flex;
@@ -262,7 +293,7 @@
 .purchase-list-table :is(td,th):is(:nth-child(5),:nth-child(6)) { text-align: right; font-variant-numeric: tabular-nums; }
 @media (min-width: 761px) {
   .purchase-list-table :is(td,th) { padding-inline: .45rem; }
-  .purchase-list-table td:is(:nth-child(2),:nth-child(3),:nth-child(11)) { overflow-wrap: anywhere; min-width: 6rem; }
+  .purchase-list-table td:is(:nth-child(2),:nth-child(3),:nth-child(9)) { overflow-wrap: anywhere; min-width: 6rem; }
   .purchase-list-table td:is(:nth-child(5),:nth-child(6)) { white-space: nowrap; }
 }
 @media (max-width: 760px) {

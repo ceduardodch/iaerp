@@ -21,6 +21,10 @@ test('Resumen anual abre primero con104 vigente, 12meses, diferencias y subtotal
   await expect(page.getByRole('combobox', { name: 'Año fiscal', exact: true })).toHaveValue('2026')
   const table = page.getByLabel('Declaraciones mensuales de 2026', { exact: true })
   await expect(table.locator('tbody tr')).toHaveCount(12)
+  const comparable = page.getByLabel('Bases comparables del 104')
+  await expect(comparable).toContainText('$1.000,00')
+  await expect(comparable).toContainText('$300,00')
+  await expect(comparable).toContainText('$700,00')
   const january = table.locator('tbody tr').filter({ hasText: 'Enero' })
   await expect(january).toContainText('Presentado · v2')
   await expect(january).toContainText('$1.000,00')
@@ -87,4 +91,19 @@ test('Cambiar ejercicio descarta una respuesta tardía y mantiene sólo el año 
   await expect(page.getByLabel('Declaraciones mensuales de 2025', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Declaraciones mensuales de 2027', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Año fiscal', exact: true })).toHaveValue('2025')
+})
+
+test('el resumen compara los mismos meses, admite decimales de relleno y no rellena faltantes', async ({ page }) => {
+  await setup(page)
+  const fixture = annualTaxFixture(2025)
+  fixture.months[0]!.declared.salesBase = '100.000'
+  fixture.months[1]!.declared.salesBase = '750.00'
+  fixture.months[1]!.declared.purchasesUntaxedBase = null
+  await page.route('**/api/v1/tax/annual-summary?year=2025', route => route.fulfill({ json: fixture }))
+  await page.getByRole('combobox', { name: 'Año fiscal', exact: true }).selectOption('2025')
+  await expect(page.getByText(/Subtotal · 1\/12 meses/)).toBeVisible()
+  const totals = page.getByLabel('Bases comparables del 104')
+  await expect(totals).toContainText('$100,00')
+  await expect(totals).toContainText('$-200,00')
+  await expect(totals).not.toContainText('$850,00')
 })

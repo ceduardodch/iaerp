@@ -339,6 +339,7 @@ export type ReceivablesOverview = {
 export type AccountItemStatus = 'OPEN' | 'PARTIAL' | 'OVERDUE' | 'SETTLED' | 'VOIDED'
 
 export type AccountItem = {
+  overdueAmount?: string | null
   id: string
   partyId: string
   invoiceSequential?: string | null
@@ -1503,6 +1504,8 @@ export type AnnualFiscalMonth = {
   status: string
   isDeclared: boolean
   salesBase: string
+  documentedPurchasesBase?: string
+  documentaryDifference?: string
   deductiblePurchasesBase: string
   incomeTaxWithheld: string
 }
@@ -1510,6 +1513,8 @@ export type AnnualFiscalMonth = {
 export type AnnualFiscalTax = {
   year: number
   salesBase: string
+  documentedPurchasesBase?: string
+  documentaryDifference?: string
   deductiblePurchasesBase: string
   nonDeductiblePurchasesBase: string
   pendingReviewPurchasesBase: string

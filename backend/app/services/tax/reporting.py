@@ -89,6 +89,8 @@ class AnnualFiscalMonth:
     status: str
     is_declared: bool
     sales_base: Decimal
+    documented_purchases_base: Decimal
+    documentary_difference: Decimal
     deductible_purchases_base: Decimal
     income_tax_withheld: Decimal
 
@@ -97,6 +99,8 @@ class AnnualFiscalMonth:
 class AnnualFiscalSnapshot:
     year: int
     sales_base: Decimal
+    documented_purchases_base: Decimal
+    documentary_difference: Decimal
     deductible_purchases_base: Decimal
     non_deductible_purchases_base: Decimal
     pending_review_purchases_base: Decimal
@@ -374,9 +378,28 @@ async def _annual_fiscal_snapshot(
         "DEDUCTIBLE_PENDING_REVIEW": Decimal("0.00"),
     }
     pending_count = 0
+    # El control documental incluye compras sin clasificación y sus NC.
+    # Las liquidaciones emitidas y sus notas también son compras, como en
+    # read_monthly_summary, sin atribuirles por ello deducibilidad o crédito.
+    monthly_documented = {month: Decimal("0.00") for month in range(1, 13)}
+    issued_preliminary_count = 0
+    for issued in await session.scalars(
+        select(FiscalDocument).where(
+            FiscalDocument.tenant_id == context.tenant_id,
+            eligible_fiscal_document(),
+            FiscalDocument.is_issued_purchase,
+            FiscalDocument.cancelled_at.is_(None),
+            FiscalDocument.issue_date >= year_start,
+            FiscalDocument.issue_date < cutoff,
+        )
+    ):
+        monthly_documented[issued.issue_date.month] += _signed_subtotal(issued)
+        if issued.is_preliminary:
+            issued_preliminary_count += 1
     monthly_deductible = {month: Decimal("0.00") for month in range(1, 13)}
     declared_deductible = Decimal("0.00")
     for purchase in purchases:
+        monthly_documented[purchase.month] += purchase.base
         purchase_totals[purchase.classification] += purchase.base
         if purchase.classification == "DEDUCTIBLE_PENDING_REVIEW":
             pending_count += 1
@@ -414,6 +437,7 @@ async def _annual_fiscal_snapshot(
         (retention.retained_amount for retention, _ in retention_rows if retention.kind == "ISD"),
         Decimal("0.00"),
     )
+    documented = sum(monthly_documented.values(), Decimal("0.00"))
     deductible = purchase_totals["DEDUCTIBLE_CONFIRMED"]
     sales_base = sum(
         (
@@ -516,6 +540,7 @@ async def _annual_fiscal_snapshot(
     }
     preliminary_count = (
         sum(1 for purchase in purchases if purchase.is_preliminary)
+        + issued_preliminary_count
         + len(preliminary_retention_ids)
     )
     if preliminary_count:
@@ -527,6 +552,8 @@ async def _annual_fiscal_snapshot(
     return AnnualFiscalSnapshot(
         year=year,
         sales_base=sales_base,
+        documented_purchases_base=documented,
+        documentary_difference=sales_base - documented,
         deductible_purchases_base=deductible,
         non_deductible_purchases_base=purchase_totals["NON_DEDUCTIBLE"],
         pending_review_purchases_base=purchase_totals["DEDUCTIBLE_PENDING_REVIEW"],
@@ -567,6 +594,8 @@ async def _annual_fiscal_snapshot(
                 status=period_status_by_month.get(month, "SIN_PERIODO"),
                 is_declared=month in declared_months,
                 sales_base=monthly_sales[month],
+                documented_purchases_base=monthly_documented[month],
+                documentary_difference=monthly_sales[month] - monthly_documented[month],
                 deductible_purchases_base=monthly_deductible[month],
                 income_tax_withheld=monthly_income_withheld[month],
             )

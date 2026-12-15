@@ -163,6 +163,10 @@ async def test_monthly_summary_distinguishes_filing_from_evidence_and_performs_o
     # Las ventas de este fixture son evidencia fiscal sin copia en facturación operativa.
     assert a.recorded.document_sales_subtotal == dashboard.annual.declared_sales_base
     assert dashboard.annual.months[0].sales_base == Decimal("0.00")
+    assert dashboard.annual.documented_purchases_base == a.recorded.document_purchases_subtotal
+    assert dashboard.annual.months[0].documented_purchases_base == Decimal("91.44")
+    assert dashboard.annual.documentary_difference == Decimal("-91.44")
+    assert dashboard.annual.deductible_purchases_base == Decimal("0.00")
     assert (b.iva_period_status, b.filing_receipt_on_file, b.recorded, b.filed_amounts) == (
         "PENDIENTE_DESCARGA",
         True,

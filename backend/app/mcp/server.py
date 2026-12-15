@@ -1095,6 +1095,7 @@ async def receivables_record_payment(
                 status=summary.status,
                 original_amount=summary.original_amount,
                 open_amount=summary.open_amount,
+                overdue_amount=summary.overdue_amount,
                 currency=summary.currency,
                 due_date=summary.due_date,
                 aging=(

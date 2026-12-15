@@ -148,6 +148,7 @@ class ReceivableSummary:
     status: str
     original_amount: Decimal
     open_amount: Decimal
+    overdue_amount: Decimal
     currency: str
     issue_date: date | None = None
     days_since_invoice: int | None = None
@@ -1104,7 +1105,7 @@ async def get_receivable(
     return entity
 
 
-def open_balances_by_receivable(tenant_id: uuid.UUID) -> Subquery:
+def open_balances_by_receivable(tenant_id: uuid.UUID, *, as_of: date | None = None) -> Subquery:
     """Saldo y primer vencimiento abierto de cada cuenta, con sus reversiones aplicadas."""
     applied = (
         select(Movement.installment_id, func.sum(Movement.amount).label("amount"))
@@ -1118,10 +1119,12 @@ def open_balances_by_receivable(tenant_id: uuid.UUID) -> Subquery:
     )
     installment = ReceivableInstallment
     balance = installment.amount - func.coalesce(applied.c.amount, Decimal("0.00"))
+    late = (balance > 0) & (installment.due_date < (as_of or today_in_fiscal_timezone()))
     return (
         select(
             installment.receivable_id,
             func.sum(balance).label("balance"),
+            func.sum(case((late, balance), else_=Decimal("0.00"))).label("overdue"),
             func.min(case((balance > 0, installment.due_date))).label("earliest_open_due"),
         )
         .outerjoin(applied, applied.c.installment_id == installment.id)
@@ -1135,23 +1138,23 @@ async def compute_overview(session: AsyncSession, context: AuthContext) -> Recei
     """Dashboard totals using the web's balance, arrears and collection definitions."""
     tenant_id = context.tenant_id
     as_of = today_in_fiscal_timezone()
-    balances = open_balances_by_receivable(tenant_id)
+    balances = open_balances_by_receivable(tenant_id, as_of=as_of)
     collectible = _collectible_accounts(tenant_id).subquery()
     accounts = await session.execute(
-        select(balances.c.balance, balances.c.earliest_open_due, collectible.c.currency)
+        select(balances.c.balance, balances.c.overdue, collectible.c.currency)
         .join(collectible, collectible.c.id == balances.c.receivable_id)
         .where(balances.c.balance > 0)
     )
     outstanding = overdue = Decimal("0.00")
     open_count = overdue_count = 0
-    for open_amount, earliest_due, currency in accounts:
+    for open_amount, late_amount, currency in accounts:
         if currency != "USD":
             raise HTTPException(409, "Receivables overview requires USD accounts")
         outstanding += open_amount
         open_count += 1
-        # A single late open installment marks the entire open account overdue.
-        if earliest_due and earliest_due < as_of:
-            overdue += open_amount
+        # La cuenta se cuenta una vez, pero solo suman las cuotas ya vencidas.
+        if late_amount > 0:
+            overdue += late_amount
             overdue_count += 1
     history = await compute_collections_history(
         session, context, months=1, as_of=as_of, expected_currency="USD"
@@ -1220,6 +1223,7 @@ async def list_receivables(
                 status=summary.status,
                 original_amount=entity.original_amount,
                 open_amount=summary.open_amount,
+                overdue_amount=summary.overdue_amount,
                 currency=entity.currency,
                 issue_date=summary.issue_date,
                 days_since_invoice=summary.days_since_invoice,
@@ -1433,9 +1437,11 @@ async def to_receivable_summary(
     effective_as_of = as_of if as_of is not None else today_in_fiscal_timezone()
     aging_bucket: str | None = None
     aging_days_overdue: int | None = None
-    aging = await _compute_worst_aging(
+    agings = await installment_agings_for_receivable(
         session, tenant_id=tenant_id, receivable_id=receivable.id, as_of=effective_as_of
     )
+    aging = max(agings, key=lambda item: item.days_overdue, default=None)
+    overdue_amount = Decimal("0.00")
     if aging is not None:
         aging_bucket = aging.bucket
         aging_days_overdue = aging.days_overdue
@@ -1443,6 +1449,9 @@ async def to_receivable_summary(
     # OVERDUE tiene prioridad sobre OPEN/PARTIAL cuando hay mora real.
     if status in {"OPEN", "PARTIAL"} and aging_days_overdue and aging_days_overdue > 0:
         status = "OVERDUE"
+        overdue_amount = sum(
+            (item.open_amount for item in agings if item.days_overdue > 0), Decimal("0.00")
+        )
 
     # dueDate del AccountItem: la cuota mas temprana del receivable (el
     # vencimiento mas proximo/antiguo), para que la UI pueda ordenar y mostrar
@@ -1471,6 +1480,7 @@ async def to_receivable_summary(
         status=status,
         original_amount=receivable.original_amount,
         open_amount=open_amount,
+        overdue_amount=overdue_amount,
         currency=receivable.currency,
         issue_date=issue_date,
         days_since_invoice=max((effective_as_of - issue_date).days, 0) if issue_date else None,
@@ -1492,21 +1502,6 @@ def _map_status(
     if open_amount == original_amount:
         return "OPEN"
     return "PARTIAL"
-
-
-async def _compute_worst_aging(
-    session: AsyncSession, *, tenant_id: uuid.UUID, receivable_id: uuid.UUID, as_of: date
-) -> AgingRead | None:
-    """Calcula el peor aging entre las cuotas abiertas de un receivable."""
-    agings = await installment_agings_for_receivable(
-        session, tenant_id=tenant_id, receivable_id=receivable_id, as_of=as_of
-    )
-    if not agings:
-        return None
-
-    # El peor es el que tiene más días overdue (más vencido)
-    worst = max(agings, key=lambda a: a.days_overdue)
-    return AgingRead(bucket=worst.bucket, days_overdue=worst.days_overdue)
 
 
 # --- Lock y concurrencia: SELECT FOR UPDATE ----------------------------------

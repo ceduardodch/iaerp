@@ -87,17 +87,20 @@ test('creates a product through the real API and refreshes the catalog', async (
   await page.getByLabel('Precio unitario').fill('12.345678')
   await page.getByRole('button', { name: 'Guardar' }).click()
 
-  const productCard = page
-    .getByRole('article')
-    .filter({ has: page.getByRole('heading', { name: productName }) })
-  await expect(productCard).toBeVisible()
-  await expect(productCard.getByText('$12,35')).toBeVisible()
+  const productRow = page.getByRole('row').filter({ hasText: productName })
+  await expect(productRow).toBeVisible()
+  await expect(productRow.getByText('$12,35')).toBeVisible()
 
   await page.getByRole('button', { name: `Editar ${productName}` }).click()
   await expect(page.getByRole('heading', { name: 'Editar producto' })).toBeVisible()
   await page.getByLabel('Precio unitario').fill('14.500000')
   await page.getByRole('button', { name: 'Guardar' }).click()
-  await expect(productCard.getByText('$14,50')).toBeVisible()
+  await expect(productRow.getByText('$14,50')).toBeVisible()
+  await page.getByLabel('Buscar producto').fill('sin-resultados-' + suffix)
+  await expect(page.getByRole('heading', { name: 'Sin coincidencias' })).toBeVisible()
+  await page.getByRole('button', { name: 'Limpiar búsqueda' }).click()
+  await expect(productRow).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
 test('restricted token shows an accessible authorization error', async ({

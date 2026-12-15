@@ -48,6 +48,8 @@ class AccountItemRead(APIModel):
     status: AccountItemStatus
     original_amount: Decimal
     open_amount: Decimal
+    # Los reintentos idempotentes anteriores a este campo no conservan el desglose.
+    overdue_amount: Decimal | None = Field(default=None, ge=0)
     currency: Literal["USD"] = "USD"
     issue_date: date | None = None
     days_since_invoice: int | None = Field(default=None, ge=0)

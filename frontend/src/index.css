@@ -369,14 +369,6 @@ textarea { resize: vertical; }
 .primary-button { min-height: 44px; padding: .8rem 1rem; border: 0; border-radius: .25rem; color: white; background: var(--forest); font-weight: 700; }
 .primary-button:hover { background: #235b4c; }
 .form-error { margin: 0.35rem 0 0; color: var(--danger); font-size: .72rem; font-weight: 600; line-height: 1.4; }
-.product-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); }
-.product-card { min-height: 210px; padding: 1.4rem; background: var(--paper); }
-.product-card > span { color: var(--clay); font-size: .65rem; }
-.product-card h2 { margin-top: 3rem; }
-.product-card p { color: var(--muted); font-size: .75rem; }
-.product-card strong { display: block; margin-top: 1rem; font-size: 1.15rem; }
-.product-card .erp-button { margin-top: 1rem; }
-.erp-panel .product-grid { border: 0; }
 .empty-state { padding: 2rem; background: var(--paper); }
 .company-grid { display: grid; grid-template-columns: .75fr 1.25fr; gap: 1.5rem; }
 .company-grid-expanded { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -795,7 +787,6 @@ dd { margin: 0; font-size: .75rem; text-align: right; }
   .metric-grid { grid-template-columns: 1fr; }
   .metric-card { min-height: 180px; }
   .readiness-panel { grid-template-columns: 1fr; gap: 1rem; }
-  .product-grid { grid-template-columns: 1fr; }
   .crm-kanban { grid-template-columns: repeat(7, minmax(84vw, 1fr)); }
   .crm-opportunity-hero dl { grid-template-columns: 1fr; }
   .crm-close-actions, .crm-timeline-panel > header { align-items: stretch; flex-direction: column; }
@@ -1302,3 +1293,15 @@ main#main-content { width: min(100%, var(--page-max-width)); margin: 0 auto; pad
 }
 .annual-month-loading { padding: .75rem 1rem; }
 .annual-month-pagination { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .75rem 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; }
+
+.catalog-list td { overflow-wrap: anywhere; padding-block: .45rem; }
+.catalog-list :is(th,td):nth-last-child(-n+2) { text-align: right; white-space: nowrap; }
+.catalog-list td:first-child { width: 50%; }
+@media (max-width: 760px) {
+  .catalog-list tr { grid-template-columns: minmax(0,1fr) auto; gap: .25rem .65rem; padding: .65rem .85rem; }
+  .catalog-list tr td { padding: 0; border: 0; align-self: center; }
+  .catalog-list tr td:first-child { width: auto; }
+  .catalog-list tr td:nth-child(3) { grid-area: 1 / 2; font-size: var(--text-sm); }
+  .catalog-list tr td:last-child { grid-area: 2 / 2; margin: 0; }
+  .catalog-list .erp-button { min-height: 44px; }
+}

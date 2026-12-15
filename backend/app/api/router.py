@@ -2117,6 +2117,7 @@ def _summary_to_account_item(summary: receivables.ReceivableSummary) -> AccountI
         status=summary.status,
         original_amount=summary.original_amount,
         open_amount=summary.open_amount,
+        overdue_amount=summary.overdue_amount,
         currency=summary.currency,
         issue_date=summary.issue_date,
         days_since_invoice=summary.days_since_invoice,

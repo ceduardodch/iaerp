@@ -4,6 +4,19 @@ Este documento define las plantillas y posiciones de acciones obligatorias de
 IAERP. Una pantalla nueva debe componerse con los componentes compartidos antes
 de introducir variantes locales.
 
+## Listados de operación
+
+Facturas, Cartera, Compras, Tributario y Catálogos comparten la siguiente secuencia.
+
+1. Encabezado con título y contexto. Totales o cantidad a la derecha, acciones secundarias antes de la acción principal.
+2. Período, vistas y filtros en la barra de herramientas. Un cambio de filtro vacía las selecciones de lote que ya no correspondan.
+3. Resumen de la selección y detalle. Usar acordeones para conjuntos de documentos y tabla compacta para maestros. En móvil conservar los controles táctiles y el nombre completo.
+4. Acciones por fila de bajo énfasis. Las anulaciones mantienen el respaldo y la confirmación.
+
+En Cartera se agrupa por cliente y moneda, con mayor saldo de cuotas vencidas primero y el saldo abierto como desempate. La fecha de emisión y el vencimiento se conservan en el detalle. La vista plana sigue disponible. Se tomaron como referencia la antigüedad de saldos de [QuickBooks](https://quickbooks.intuit.com/learn-support/en-us/help-article/accounts-receivable-reports/run-accounts-receivable-aging-report/L4N7PC2hg_US_en_US) y las facturas pendientes por vencimiento de [Odoo](https://www.odoo.com/documentation/saas-19.1/es/applications/finance/accounting/customer_invoices.html).
+
+En Compras, las excepciones de renta se revisan aparte del total. Tributario muestra por separado la base documental y los meses comparables del 104 vigente. La simulación opcional descuenta deducciones confirmadas y retenciones de renta, no aplica una tarifa por RUC. La [referencia del SRI](https://www.sri.gob.ec/impuesto-renta) corresponde al régimen general de sociedades y admite modificaciones. Un escenario de tarifa fija no reemplaza las tablas progresivas ni la conciliación.
+
 ## Principios
 
 En iPhone, si falta un campo obligatorio, el formulario indica su nombre y qué hacer. La ayuda se muestra junto al campo o a la acción que depende de él y se actualiza al corregirlo. Al revisar una factura, un error identifica la línea cuando corresponde y recibe el foco de VoiceOver. El botón final se llama **Guardar borrador**. La ficha del comprobante indica el siguiente paso según su estado y el entorno de emisión. La bienvenida de producción ofrece acceso a la empresa y a las cuentas guardadas. [Guía del W3C para identificar errores y explicar cómo corregirlos](https://www.w3.org/WAI/tutorials/forms/notifications/).

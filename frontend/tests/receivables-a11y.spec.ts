@@ -32,6 +32,7 @@ const overdueReceivable = {
   id: '51515151-5151-4515-8515-515151515151',
   partyId: customer.id,
   status: 'OVERDUE',
+  overdueAmount: '150.00',
   originalAmount: '150.00',
   openAmount: '150.00',
   currency: 'USD',
@@ -703,4 +704,37 @@ test('receivables screens reflow at 320 CSS px and at 200% zoom without horizont
   })
   await expect(page.getByRole('heading', { name: 'Registrar cobro', level: 1 })).toBeVisible()
   await expectNoHorizontalOverflow(page)
+})
+
+test('Cartera agrupa por cliente y prioriza la mora sobre el saldo total', async ({ page }) => {
+  const other = { ...customer, id: '15151515-1515-4515-8515-151515151515', name: 'Cliente Sintético Sur' }
+  await page.route('**/api/v1/parties', route => route.fulfill({ json: [other, customer] }))
+  await page.route('**/api/v1/receivables', route => route.fulfill({ json: [
+    { ...partialReceivable, id: '62626262-6262-4626-8626-626262626262', partyId: other.id, originalAmount: '500.00', openAmount: '412.03' },
+    { ...overdueReceivable, originalAmount: '150.07', openAmount: '150.07', overdueAmount: '10.05', issueDate: '2019-12-21' },
+    { ...partialReceivable, openAmount: '120.90' },
+    settledReceivable,
+  ] }))
+  await loginAndOpenReceivables(page)
+  const totals = page.getByRole('region', { name: 'Saldo de la selección' })
+  await expect(totals).toContainText('USD 683,00')
+  await expect(totals).toContainText('USD 10,05')
+  const groups = page.locator('.receivable-groups summary')
+  await expect(groups).toHaveCount(2)
+  await expect(groups.first()).toContainText(customer.name)
+  await expect(groups.first()).toContainText('USD 270,97')
+  await expect(groups.first()).toContainText('USD 10,05')
+  await expect(groups.last()).toContainText(other.name)
+  await expect(groups.last()).toContainText('USD 0,00')
+  await expect(page.getByText('Emisión 2019-12-21')).toBeVisible()
+  await expect(page.getByRole('cell', { name: /2020-01-01/ })).toBeVisible()
+  await groups.first().press('Enter')
+  await expect(page.getByRole('table')).toHaveCount(0)
+  await groups.last().press('Space')
+  await expect(page.getByRole('button', { name: 'Registrar cobro para ' + other.name })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  await page.getByLabel('Vista de cartera').selectOption('accounts')
+  await expect(page.getByLabel('Listado de cuentas por cobrar').getByRole('table')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Registrar cobro para/ })).toHaveCount(3)
+  await expect(totals).toContainText('USD 683,00')
 })

@@ -1,7 +1,9 @@
-import { decimalLabel, fiscalYear } from './utils/annualDocuments'
+import { decimalLabel, fiscalYear, fiscalCents, formatCents } from './utils/annualDocuments'
 import { linkedRegulatoryCase, replaceRegulatoryLink } from './utils/regulatoryLink'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import './components/ExecutiveOverview.css'
+import './components/ReceivableGroups.css'
+import { ChevronRight as ReceivableChevron } from 'lucide-react'
 import { ArrowUpRight, Clock3, Wallet, CalendarClock, DollarSign, FileText, History, Mail, MessageSquare, Pencil, Receipt, ShoppingCart } from 'lucide-react'
 import {
   lazy,
@@ -1187,6 +1189,7 @@ function ProductsPage({
   const [query, setQuery] = useState('')
   const [editor, setEditor] = useState<Product | null | undefined>(undefined)
   const deferredQuery = useDeferredValue(query.toLocaleLowerCase())
+  const taxNames = new Map(taxes.map(tax => [tax.id, tax.name]))
   const filtered = products.filter((product) =>
     `${product.name} ${product.code ?? ''}`.toLocaleLowerCase().includes(deferredQuery),
   )
@@ -1280,7 +1283,7 @@ function ProductsPage({
       <ErpPageHeader
         eyebrow="Catálogos"
         title="Productos y servicios"
-        subtitle="Productos y servicios con precio e impuestos vigentes."
+        meta={<ErpStatusBadge>{products.length} activos</ErpStatusBadge>}
         actions={
           <>
             <ErpButton variant="secondary" onClick={() => setCatalogView('taxes')}>Categorías tributarias</ErpButton>
@@ -1291,40 +1294,30 @@ function ProductsPage({
       <ErpToolbar>
         <label className="search-field">
           <span>Buscar producto</span>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" placeholder="Nombre o código" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
-        <ErpStatusBadge>{products.length} activos</ErpStatusBadge>
       </ErpToolbar>
       <section className="split-layout erp-list-only">
         <ErpPanel title="Catálogo" count={filtered.length}>
-          <div className="product-grid" aria-label="Productos">
-            {filtered.map((product, index) => (
-              <article className="product-card" key={product.id}>
-                <span>{String(index + 1).padStart(2, '0')}</span>
-                <h2>{product.name}</h2>
-                <p>{product.code ?? 'Sin código interno'}</p>
-                <strong>${formatAmount(product.unitPrice)}</strong>
-                <ErpButton
-                  variant="ghost"
-                  aria-label={`Editar ${product.name}`}
-                  onClick={() => setEditor(product)}
-                >
-                  Editar
-                </ErpButton>
-              </article>
-            ))}
-            {filtered.length === 0 ? (
-              <ErpEmptyState
-                title="No hay productos"
-                description="Crea el primer producto o servicio del catálogo."
-                action={
-                  <ErpButton variant="primary" onClick={() => setEditor(null)}>
-                    Nuevo producto
-                  </ErpButton>
-                }
-              />
-            ) : null}
-          </div>
+          <ErpDataTable
+            className="catalog-list"
+            ariaLabel="Productos del catálogo"
+            rows={filtered}
+            rowKey={item => item.id}
+            columns={[
+              { header: 'Producto o servicio', cell: item => <><strong>{item.name}</strong><small>{item.code || 'Sin código interno'}</small></> },
+              { header: 'Categoría tributaria', cell: item => taxNames.get(item.taxCategoryId) ?? 'Categoría no disponible' },
+              { header: 'Precio unitario', className: 'amount-cell', cell: item => <strong>${formatAmount(item.unitPrice)}</strong> },
+              { header: 'Acción', cell: item => <ErpButton variant="ghost" aria-label={`Editar ${item.name}`} onClick={() => setEditor(item)}>Editar</ErpButton> },
+            ]}
+            emptyState={products.length ? (
+              <ErpEmptyState title="Sin coincidencias" description="Prueba otro nombre o código."
+                action={<ErpButton onClick={() => setQuery('')}>Limpiar búsqueda</ErpButton>} />
+            ) : (
+              <ErpEmptyState title="No hay productos" description="Crea el primer producto o servicio del catálogo."
+                action={<ErpButton variant="primary" onClick={() => setEditor(null)}>Nuevo producto</ErpButton>} />
+            )}
+          />
         </ErpPanel>
       </section>
     </>
@@ -4162,6 +4155,47 @@ function CollectionsBreakdownStrip({ breakdown }: { breakdown?: CollectionsBreak
   )
 }
 
+
+type ReceivableBalance = { currency: string; balance: bigint; overdue: bigint }
+
+function receivableGroups(items: AccountItem[]) {
+  type Client = ReceivableBalance & { key: string; partyId: string; rows: AccountItem[] }
+  const clients = new Map<string, Client>()
+  const totals = new Map<string, ReceivableBalance>()
+  for (const item of items) {
+    const { currency, partyId } = item
+    const key = partyId + ':' + currency
+    const client: Client = clients.get(key) ?? { key, currency, partyId, rows: [], balance: 0n, overdue: 0n }
+    const total = totals.get(currency) ?? { currency, balance: 0n, overdue: 0n }
+    client.rows.push(item)
+    // El servidor ya resolvió cuotas, abonos, retenciones y mora.
+    if (item.status !== 'VOIDED' && item.status !== 'SETTLED') {
+      const cents = fiscalCents(item.openAmount)
+      client.balance += cents
+      total.balance += cents
+      const late = fiscalCents(item.overdueAmount ?? '0')
+      client.overdue += late
+      total.overdue += late
+    }
+    clients.set(key, client)
+    totals.set(currency, total)
+  }
+  const groups = [...clients.values()].sort((a, b) => {
+    if (a.currency !== b.currency) return a.currency.localeCompare(b.currency)
+    if (a.overdue !== b.overdue) return a.overdue > b.overdue ? -1 : 1
+    return a.balance === b.balance ? 0 : a.balance > b.balance ? -1 : 1
+  })
+  return { groups, totals: [...totals.values()] }
+}
+
+function ReceivableAmounts({ amounts }: { amounts: ReceivableBalance }) {
+  const money = (cents: bigint) => amounts.currency + ' ' + decimalLabel(formatCents(cents))
+  return <span className="receivable-amounts">
+    <span>Saldo <strong>{money(amounts.balance)}</strong></span>
+    <span>Vencido <strong className={amounts.overdue > 0n ? 'receivable-late' : undefined}>{money(amounts.overdue)}</strong></span>
+  </span>
+}
+
 function ReceivablesPage({
   token,
   parties,
@@ -4177,6 +4211,8 @@ function ReceivablesPage({
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<'' | 'OUTSTANDING' | AccountItemStatus>('OUTSTANDING')
   const [panel, setPanel] = useState<ReceivablePanel | undefined>(undefined)
+  const [expandedClients, setExpandedClients] = useState<Record<string, boolean>>({})
+  const [byClient, setByClient] = useState(true)
   const lastTriggerRef = useRef<HTMLElement | null>(null)
   const preparationKey = useRef(idempotencyKey('web-prepare-payment'))
   const reconciliationKey = useRef(idempotencyKey('web-reconcile-retentions'))
@@ -4228,6 +4264,7 @@ function ReceivablesPage({
       : true)
     .slice()
     .sort((left, right) => (right.daysSinceInvoice ?? -1) - (left.daysSinceInvoice ?? -1))
+  const { groups, totals } = receivableGroups(receivables)
   const collectionsQuery = useQuery({
     queryKey: ['receivables', 'collections'],
     enabled: reconciliationResolved,
@@ -4338,19 +4375,104 @@ function ReceivablesPage({
     )
   }
 
+  function renderAccounts(rows: AccountItem[], label: string) {
+    return (
+      <ErpDataTable
+        className="receivable-table"
+        ariaLabel={label}
+        rows={rows}
+        rowKey={(receivable) => receivable.id}
+        columns={[
+          { header: 'Cliente', cell: (receivable) => (<><strong>{partiesById.get(receivable.partyId)?.name ?? receivable.partyId}</strong></>) },
+          { header: 'Factura', cell: (receivable) => (<>{receivable.invoiceSequential ?? '—'}{receivable.issueDate && <small>Emisión {receivable.issueDate}</small>}</>) },
+          { header: 'Monto original', cell: (receivable) => (<>{receivable.currency === 'USD' ? '$' : receivable.currency + ' '}{decimalLabel(receivable.originalAmount)}</>) },
+          { header: 'Saldo', cell: (receivable) => (<>{receivable.currency === 'USD' ? '$' : receivable.currency + ' '}{decimalLabel(receivable.openAmount)}</>) },
+          { header: 'Estado', cell: (receivable) => (<><ReceivableStatusBadge status={receivable.status} /></>) },
+          { header: 'Primer vencimiento', cell: (receivable) => (<>{receivable.dueDate ?? 'Sin fecha'}{receivable.daysSinceInvoice != null && <small>{receivable.daysSinceInvoice} días desde factura</small>}</>) },
+          { header: 'Mora', cell: (receivable) => (<><AgingChip aging={receivable.aging} status={receivable.status} /></>) },
+          { header: 'Acciones', cell: (receivable) => (<>{/* Iconos y no texto: cuatro acciones escritas empujaban la
+                      tabla a lo ancho y tapaban el saldo. El nombre completo
+                      sigue disponible en aria-label y en el tooltip. */}
+                  <ErpActionCell>
+                    <ErpButton
+                      variant="ghost"
+                      className="erp-icon-button"
+                      aria-label={`Registrar cobro para ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
+                      title="Registrar cobro"
+                      onClick={(event) => openPanel({ view: 'payment', receivable }, event.currentTarget)}
+                      disabled={!canWrite || !reconcileRetentions.isSuccess || receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
+                    >
+                      <DollarSign size={16} aria-hidden="true" />
+                    </ErpButton>
+                    <ErpButton
+                      variant="ghost"
+                      className="erp-icon-button"
+                      aria-label={`Ver movimientos de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
+                      title="Ver movimientos"
+                      onClick={(event) => openPanel({ view: 'history', receivable }, event.currentTarget)}
+                    >
+                      <History size={16} aria-hidden="true" />
+                    </ErpButton>
+                    <ErpButton
+                      variant="ghost"
+                      className="erp-icon-button"
+                      aria-label={`Enviar correo de cobro a ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
+                      title="Enviar correo de cobro"
+                      onClick={(event) => openPanel({ view: 'reminder', receivable }, event.currentTarget)}
+                      disabled={receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
+                    >
+                      <Mail size={16} aria-hidden="true" />
+                    </ErpButton>
+                    <ErpButton
+                      variant="ghost"
+                      className="erp-icon-button"
+                      aria-label={`Ver historia de cobranza de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
+                      title="Historia de cobranza"
+                      onClick={(event) => openPanel({ view: 'collection-history', receivable }, event.currentTarget)}
+                    >
+                      <MessageSquare size={16} aria-hidden="true" />
+                    </ErpButton>
+                    <ErpButton
+                      variant="ghost"
+                      className="erp-icon-button"
+                      aria-label={`Editar vencimiento de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
+                      title="Editar vencimiento"
+                      onClick={(event) => openPanel({ view: 'due-date', receivable }, event.currentTarget)}
+                      disabled={!canWrite || receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
+                    >
+                      <CalendarClock size={16} aria-hidden="true" />
+                    </ErpButton>
+                  </ErpActionCell></>) },
+        ]}
+      />
+    )
+  }
+
   return (
     <>
       <ErpPageHeader
         eyebrow="Cuentas por cobrar"
         title="Cartera"
-        subtitle="Cartera trazable a la factura de origen, con saldo y aging calculados por el servidor."
+        subtitle={byClient ? 'Clientes ordenados por mayor saldo vencido y luego por saldo pendiente.' : 'Cuentas ordenadas desde la factura más antigua.'}
+        meta={receivablesQuery.isSuccess && totals.length > 0 ? <section aria-label="Saldo de la selección" className="annual-document-total">
+          <span className="annual-total-label">Cuentas filtradas</span>
+          {totals.map(total => <ReceivableAmounts key={total.currency} amounts={total} />)}
+        </section> : undefined}
+        actions={<>
+          <ErpButton variant="secondary" disabled={!canWrite} onClick={(event) => openPanel({ view: 'bank-statement' }, event.currentTarget)}>
+            Cargar estado bancario
+          </ErpButton>
+          <ErpButton variant="primary" disabled={!canWrite} onClick={(event) => openPanel({ view: 'retention-batch' }, event.currentTarget)}>
+            Cargar retenciones XML
+          </ErpButton>
+        </>}
       />
-      <ErpToolbar>
+      <ErpToolbar ariaLabel="Filtros y acciones de cartera">
         <label className="search-field">
           <span>Filtrar por estado</span>
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as '' | 'OUTSTANDING' | AccountItemStatus)}
+            onChange={(event) => { setExpandedClients({}); setStatusFilter(event.target.value as '' | 'OUTSTANDING' | AccountItemStatus) }}
           >
             <option value="OUTSTANDING">Pendientes (abiertas, parciales y vencidas)</option>
             <option value="OPEN">Abierta</option>
@@ -4361,93 +4483,50 @@ function ReceivablesPage({
             <option value="">Todos los estados</option>
           </select>
         </label>
-        <ErpButton variant="primary" disabled={!canWrite} onClick={(event) => openPanel({ view: 'retention-batch' }, event.currentTarget)}>
-          Cargar retenciones XML
-        </ErpButton>
-        <ErpButton variant="secondary" disabled={!canWrite} onClick={(event) => openPanel({ view: 'bank-statement' }, event.currentTarget)}>
-          Cargar estado bancario
-        </ErpButton>
+        <label className="search-field">
+          <span>Vista de cartera</span>
+          <select value={byClient ? 'clients' : 'accounts'} onChange={event => setByClient(event.target.value === 'clients')}>
+            <option value="clients">Por cliente</option>
+            <option value="accounts">Todas las cuentas</option>
+          </select>
+        </label>
       </ErpToolbar>
-      <CollectionsBreakdownStrip breakdown={collectionsQuery.data} />
       {canWrite && !reconcileRetentions.isSuccess && !reconcileRetentions.error ? <p role="status">Cruzando retenciones…</p> : null}
       {reconcileRetentions.error ? <div role="alert"><p className="form-error">{reconcileRetentions.error.message}. Revisa las retenciones antes de cobrar.</p><ErpButton variant="secondary" disabled={reconcileRetentions.isPending} onClick={() => reconcileRetentions.mutate()}>Reintentar cruce de retenciones</ErpButton></div> : null}
       {reconcileRetentions.data?.appliedRetentions ? <p role="status">{reconcileRetentions.data.appliedRetentions} retención(es) aplicada(s) al saldo de Cartera.</p> : null}
       {reconcileRetentions.data?.pendingRetentions ? <p role="status">Hay {reconcileRetentions.data.pendingRetentions} retención(es) pendiente(s) de revisar; no se descontaron del saldo.</p> : null}
       <section className="split-layout erp-list-only">
-        <ErpPanel title="Cuentas por cobrar" count={receivables.length}>
-          <ErpDataTable
-            ariaLabel="Listado de cuentas por cobrar"
-            rows={receivables}
-            rowKey={(receivable) => receivable.id}
-            emptyState={<ErpEmptyState
-                title="No hay cuentas por cobrar"
-                description="La cartera se genera automáticamente al autorizar una factura."
-              />}
-            columns={[
-              { header: 'Cliente', cell: (receivable) => (<><strong>{partiesById.get(receivable.partyId)?.name ?? receivable.partyId}</strong></>) },
-              { header: 'Factura', cell: (receivable) => (<>{receivable.invoiceSequential ?? '—'}</>) },
-              { header: 'Monto original', cell: (receivable) => (<>${formatAmount(receivable.originalAmount)}</>) },
-              { header: 'Saldo', cell: (receivable) => (<>${formatAmount(receivable.openAmount)}</>) },
-              { header: 'Estado', cell: (receivable) => (<><ReceivableStatusBadge status={receivable.status} /></>) },
-              { header: 'Días desde factura', cell: (receivable) => (<>{receivable.daysSinceInvoice === undefined || receivable.daysSinceInvoice === null ? '—' : `${receivable.daysSinceInvoice} días`}</>) },
-              { header: 'Aging', cell: (receivable) => (<><AgingChip aging={receivable.aging} status={receivable.status} /></>) },
-              { header: 'Acciones', cell: (receivable) => (<>{/* Iconos y no texto: cuatro acciones escritas empujaban la
-                          tabla a lo ancho y tapaban el saldo. El nombre completo
-                          sigue disponible en aria-label y en el tooltip. */}
-                      <ErpActionCell>
-                        <ErpButton
-                          variant="ghost"
-                          className="erp-icon-button"
-                          aria-label={`Registrar cobro para ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
-                          title="Registrar cobro"
-                          onClick={(event) => openPanel({ view: 'payment', receivable }, event.currentTarget)}
-                          disabled={!canWrite || !reconcileRetentions.isSuccess || receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
-                        >
-                          <DollarSign size={16} aria-hidden="true" />
-                        </ErpButton>
-                        <ErpButton
-                          variant="ghost"
-                          className="erp-icon-button"
-                          aria-label={`Ver movimientos de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
-                          title="Ver movimientos"
-                          onClick={(event) => openPanel({ view: 'history', receivable }, event.currentTarget)}
-                        >
-                          <History size={16} aria-hidden="true" />
-                        </ErpButton>
-                        <ErpButton
-                          variant="ghost"
-                          className="erp-icon-button"
-                          aria-label={`Enviar correo de cobro a ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
-                          title="Enviar correo de cobro"
-                          onClick={(event) => openPanel({ view: 'reminder', receivable }, event.currentTarget)}
-                          disabled={receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
-                        >
-                          <Mail size={16} aria-hidden="true" />
-                        </ErpButton>
-                        <ErpButton
-                          variant="ghost"
-                          className="erp-icon-button"
-                          aria-label={`Ver historia de cobranza de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
-                          title="Historia de cobranza"
-                          onClick={(event) => openPanel({ view: 'collection-history', receivable }, event.currentTarget)}
-                        >
-                          <MessageSquare size={16} aria-hidden="true" />
-                        </ErpButton>
-                        <ErpButton
-                          variant="ghost"
-                          className="erp-icon-button"
-                          aria-label={`Editar vencimiento de ${partiesById.get(receivable.partyId)?.name ?? receivable.partyId}`}
-                          title="Editar vencimiento"
-                          onClick={(event) => openPanel({ view: 'due-date', receivable }, event.currentTarget)}
-                          disabled={!canWrite || receivable.status === 'SETTLED' || receivable.status === 'VOIDED'}
-                        >
-                          <CalendarClock size={16} aria-hidden="true" />
-                        </ErpButton>
-                      </ErpActionCell></>) },
-            ]}
-          />
+        <ErpPanel title="Cuentas por cobrar" count={receivablesQuery.isSuccess ? receivables.length : undefined}>
+          {receivablesQuery.error ? <div className="annual-list-retry">
+            <p role="alert" className="form-error">{receivablesQuery.error.message}</p>
+            <ErpButton onClick={() => void receivablesQuery.refetch()}>Volver a cargar</ErpButton>
+          </div> : receivablesQuery.isPending ? <p aria-busy="true">Cargando cartera…</p> :
+            !groups.length ? <ErpEmptyState title="No hay cuentas por cobrar" description="Revisa el filtro de estado o las facturas autorizadas." /> :
+              !byClient ? renderAccounts(receivables, 'Listado de cuentas por cobrar') :
+                <div className="month-group-list receivable-groups">
+                  {groups.map((group, index) => {
+                    const name = partiesById.get(group.partyId)?.name ?? group.partyId
+                    const open = expandedClients[group.key] ?? index === 0
+                    return <details key={group.key} className="month-group-accordion annual-month" open={open}
+                      onToggle={event => {
+                        const next = event.currentTarget.open
+                        if (next !== open) setExpandedClients(current => ({ ...current, [group.key]: next }))
+                      }}>
+                      <summary>
+                        <span className="month-group-title">
+                          <ReceivableChevron className="annual-month-chevron" size={18} aria-hidden="true" />
+                          <span>{name}<small>{group.rows.length} {group.rows.length === 1 ? 'cuenta' : 'cuentas'}</small></span>
+                        </span>
+                        <ReceivableAmounts amounts={group} />
+                      </summary>
+                      {open && renderAccounts(group.rows, 'Cuentas por cobrar de ' + name + ' · ' + group.currency)}
+                    </details>
+                  })}
+                </div>}
         </ErpPanel>
       </section>
+      <p className="fine-print">Cobros acumulados de toda la empresa, sin aplicar los filtros de cartera.</p>
+      <CollectionsBreakdownStrip breakdown={collectionsQuery.data} />
     </>
   )
 }

@@ -169,6 +169,8 @@ async def get_tax_dashboard(
         annual=AnnualFiscalRead(
             year=annual.year,
             sales_base=format_amount(annual.sales_base),
+            documented_purchases_base=format_amount(annual.documented_purchases_base),
+            documentary_difference=format_amount(annual.documentary_difference),
             deductible_purchases_base=format_amount(annual.deductible_purchases_base),
                 non_deductible_purchases_base=format_amount(annual.non_deductible_purchases_base),
                 pending_review_purchases_base=format_amount(annual.pending_review_purchases_base),
@@ -239,6 +241,8 @@ async def get_tax_dashboard(
                     status=month.status,
                     is_declared=month.is_declared,
                     sales_base=format_amount(month.sales_base),
+                    documented_purchases_base=format_amount(month.documented_purchases_base),
+                    documentary_difference=format_amount(month.documentary_difference),
                     deductible_purchases_base=format_amount(
                         month.deductible_purchases_base
                     ),

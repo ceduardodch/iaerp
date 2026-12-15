@@ -563,6 +563,9 @@ async def test_annual_credit_note_inherits_source_purchase_classification(
     assert response.status_code == 200, response.text
     annual = response.json()["annual"]
     assert annual[annual_key] == "8.13"
+    assert annual["documentedPurchasesBase"] == "8.13"
+    assert annual["months"][10]["documentaryDifference"] == "-8.13"
+    assert annual["documentaryDifference"] == "-8.13"
     assert annual["pendingReviewPurchasesBase"] == "0.00"
     assert annual["months"][10]["deductiblePurchasesBase"] == (
         "8.13" if classification == "DEDUCTIBLE_CONFIRMED" else "0.00"
@@ -668,6 +671,9 @@ async def test_annual_dashboard_is_tenant_scoped_and_stops_at_selected_month(cli
         )
     ).json()["annual"]
 
+    assert november_a["documentedPurchasesBase"] == "0.00"
+    assert december_a["documentedPurchasesBase"] == "50.00"
+    assert november_b["documentedPurchasesBase"] == "999.00"
     assert november_a["pendingReviewPurchasesBase"] == "0.00"
     assert december_a["pendingReviewPurchasesBase"] == "50.00"
     assert november_b["pendingReviewPurchasesBase"] == "999.00"
@@ -811,6 +817,16 @@ async def test_txt_purchase_totals_without_tax_breakdown_do_not_fill_iva_fields(
     assert body["pendingPurchaseSubtotal"] == "289.43"
     assert body["pendingPurchaseTaxTotal"] == "1.97"
     assert body["pendingPurchaseTotal"] == "291.40"
+    annual = (
+        await client.get(
+            "/api/v1/tax/dashboard", headers=auth(token), params={"as_of": "2025-11-30"}
+        )
+    ).json()["annual"]
+    assert annual["documentedPurchasesBase"] == "289.43"
+    assert annual["months"][10]["documentedPurchasesBase"] == "289.43"
+    assert annual["documentaryDifference"] == "-289.43"
+    assert annual["deductiblePurchasesBase"] == annual["resultBeforeAdjustments"] == "0.00"
+    assert annual["preliminaryDocumentCount"] == 2
     fields = {field["fieldCode"]: field for field in body["fields"]}
     for code in ("500", "507", "510", "517", "564"):
         assert fields[code]["value"] == "0.00"
