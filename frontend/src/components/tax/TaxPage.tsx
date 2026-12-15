@@ -221,14 +221,17 @@ export function TaxPage({
   tenantId,
   canWrite,
   initialTab = 'year',
+  restoreView = true,
 }: {
   token: string
   tenantId: string
   canWrite: boolean
   initialTab?: TaxTab
+  restoreView?: boolean
 }) {
   const queryClient = useQueryClient()
   const [savedView] = useState(() => {
+    if (!restoreView) return null
     const view = window.history.state?.taxView
     if (view?.tenantId !== tenantId) return null
     return {

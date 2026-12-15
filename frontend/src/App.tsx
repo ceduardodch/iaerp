@@ -5142,17 +5142,21 @@ function WorkspaceContent({
     window.history.replaceState(state, '')
   }, [tenantId, section])
 
+  // El diálogo devuelve el foco al disparador al desmontarse. En una
+  // navegación explícita, el destino debe recibirlo después de ese cierre.
+  useEffect(() => {
+    if (navigationVersion > 0) document.getElementById('main-content')?.focus()
+  }, [navigationVersion])
+
   function navigate(newSection: Section, search = '') {
     replaceRegulatoryLink('')
     if (newSection !== 'contracts') setContractPartyId(undefined)
     if (newSection === 'tax') setTaxInitialTab('year')
     setContactSearch(search)
     setPartyFilterId(undefined)
-    startTransition(() => {
-      setSection(newSection)
-      setNavigationVersion(current => current + 1)
-    })
-    window.requestAnimationFrame(() => document.getElementById('main-content')?.focus())
+    // Desmontar de inmediato para detener cargas pendientes antes de esperar al módulo nuevo.
+    setSection(newSection)
+    setNavigationVersion(current => current + 1)
   }
 
   return (
@@ -5278,7 +5282,7 @@ function WorkspaceContent({
         {section === 'tax' ? (
           <ErrorBoundary label="el módulo tributario">
             <Suspense fallback={<SectionLoadingSkeleton label="Cargando Tributario…" />}>
-              <TaxPage key={context.tenantId} tenantId={context.tenantId} token={token} canWrite={context.scopes.includes('tax:write')} initialTab={taxInitialTab} />
+              <TaxPage key={context.tenantId} tenantId={context.tenantId} token={token} canWrite={context.scopes.includes('tax:write')} initialTab={taxInitialTab} restoreView={navigationVersion === 0} />
             </Suspense>
           </ErrorBoundary>
         ) : null}

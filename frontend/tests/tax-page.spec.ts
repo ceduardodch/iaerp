@@ -315,6 +315,12 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Tributario' })).toBeVisible()
 })
 
+test('volver a elegir Tributario desde el menú abre el resumen anual', async ({ page }) => {
+  await expect(page.locator('#tax-section-month')).toBeVisible()
+  await navigateToSection(page, 'Tributario')
+  await expect(page.getByRole('tabpanel', { name: 'Resumen anual' })).toBeVisible()
+})
+
 test('muestra los periodos agrupados por año', async ({ page }) => {
   const picker = page.locator('.tax-period-picker > summary')
   await expect(picker).toContainText('Noviembre 2025')

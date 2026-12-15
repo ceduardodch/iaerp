@@ -241,7 +241,7 @@ test.describe('CRM Kanban Pipeline', () => {
 
   test('debería permitir búsqueda de leads y filtrar el tablero', async ({ page }) => {
     await openCrm(page)
-    const searchInput = page.getByLabel('Buscar')
+    const searchInput = page.getByRole('textbox', { name: 'Buscar', exact: true })
     await searchInput.fill('andes')
     await expect(searchInput).toHaveValue('andes')
     await expect(page.locator('.kanban-card')).toHaveCount(1)
